@@ -65,6 +65,23 @@ export const queryOrdersSchema = z.object({
 })
 export type QueryOrdersInput = z.infer<typeof queryOrdersSchema>
 
+/** Rentang dibatasi supaya satu request kalender tidak memindai data bertahun-tahun. */
+const MAX_COUNT_RANGE_DAYS = 62
+
+export const queryOrderDailyCountsSchema = z
+  .object({
+    from: dateOnly,
+    to: dateOnly,
+    status: z.string().trim().optional(),
+    search: z.string().trim().max(120).optional(),
+  })
+  .refine((d) => d.from <= d.to, { message: 'from harus sebelum atau sama dengan to', path: ['from'] })
+  .refine((d) => (Date.parse(d.to) - Date.parse(d.from)) / 86_400_000 < MAX_COUNT_RANGE_DAYS, {
+    message: `Rentang tanggal maksimal ${MAX_COUNT_RANGE_DAYS} hari`,
+    path: ['to'],
+  })
+export type QueryOrderDailyCountsInput = z.infer<typeof queryOrderDailyCountsSchema>
+
 export const dailySummaryQuerySchema = z.object({
   date: dateOnly.optional(),
 })

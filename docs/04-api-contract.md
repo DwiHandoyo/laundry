@@ -67,7 +67,7 @@ Satu bentuk untuk **semua** error di seluruh API:
 | `POST /services`, `PATCH /services/:id` | ✅ | ❌ |
 | `GET /customers`, `GET /customers/:id` | ✅ | ✅ |
 | `POST /customers`, `PATCH /customers/:id` | ✅ | ✅ |
-| `GET /orders`, `GET /orders/:id` | ✅ | ✅ |
+| `GET /orders`, `GET /orders/daily-counts`, `GET /orders/:id` | ✅ | ✅ |
 | `POST /orders` | ✅ | ✅ |
 | `POST /orders` dengan `discount > 0` | ✅ | ❌ |
 | `PATCH /orders/:id/status` → `IN_PROGRESS`, `READY`, `COMPLETED` | ✅ | ✅ |
@@ -356,6 +356,25 @@ Query:
 ```
 
 **Kenapa offset pagination, bukan cursor:** daftar difilter per status dan hampir selalu pendek, dan staff butuh tahu jumlah total ("58 pesanan bulan ini"). Cursor pagination unggul pada feed panjang yang berubah cepat — bukan kasus di sini.
+
+### `GET /orders/daily-counts`
+
+Jumlah pesanan per tanggal masuk, untuk tampilan kalender di mobile.
+
+Query: `from` dan `to` (wajib, `YYYY-MM-DD`, inklusif, batas hari WIB, rentang maksimal 62 hari), `status` dan `search` (opsional, arti sama dengan `GET /orders`).
+
+**200** — hanya tanggal yang memiliki pesanan, urut naik:
+
+```json
+{
+  "data": [
+    { "date": "2026-10-01", "count": 2 },
+    { "date": "2026-10-04", "count": 6 }
+  ]
+}
+```
+
+Filternya dibangun oleh fungsi yang sama dengan `GET /orders`, sehingga angka di kalender selalu cocok dengan daftar yang muncul saat tanggal itu diketuk. Error: `VALIDATION_FAILED` bila `from > to` atau rentang lebih dari 62 hari.
 
 ### `GET /orders/:id`
 

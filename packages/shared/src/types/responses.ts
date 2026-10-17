@@ -102,6 +102,11 @@ export interface OrderResponse {
   allowedTransitions?: OrderStatus[]
 }
 
+/** Jumlah pesanan per tanggal masuk (zona waktu aplikasi). Tanggal tanpa pesanan tidak dikirim. */
+export interface OrderDailyCountsResponse {
+  data: Array<{ date: string; count: number }>
+}
+
 export interface PaymentResponse {
   id: string
   total: number

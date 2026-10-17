@@ -1,18 +1,31 @@
 import { StyleSheet, View } from 'react-native'
-import { Button, Text } from 'react-native-paper'
+import { Button, Divider, Text } from 'react-native-paper'
 import { useRouter } from 'expo-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/store/auth'
 import { id } from '@/lib/i18n'
 
 export default function ProfileScreen() {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const { user, logout } = useAuthStore()
+
+  const signOut = async () => {
+    await logout()
+    queryClient.clear()
+    router.replace('/login')
+  }
+
   return (
     <View style={styles.container}>
       <Text variant="headlineSmall">{user?.name}</Text>
       <Text>{user?.email}</Text>
       <Text>{user?.role === 'OWNER' ? id.roles.owner : id.roles.staff}</Text>
-      <Button onPress={() => { logout(); router.replace('/login') }}>{id.auth.logout}</Button>
+      <Divider />
+      {user?.role === 'OWNER' && (
+        <Button mode="outlined" icon="account-cog-outline" onPress={() => router.push('/staff')}>{id.staff.manage}</Button>
+      )}
+      <Button mode="contained-tonal" icon="logout" onPress={signOut}>{id.auth.logout}</Button>
     </View>
   )
 }

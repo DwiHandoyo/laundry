@@ -1,4 +1,4 @@
-import type { OrderStatus } from '@laundry/shared'
+import type { OrderStatus, PaymentMethod, PaymentStatus, ServiceCategory, ServiceUnit } from '@laundry/shared'
 
 export const id = {
   app: { name: 'Laundry Outlet' },
@@ -10,21 +10,146 @@ export const id = {
     logout: 'Keluar',
     loginFailed: 'Gagal masuk.',
   },
-  common: { back: 'Kembali', save: 'Simpan' },
-  tabs: { home: 'Beranda', orders: 'Pesanan', profile: 'Profil' },
+  common: {
+    back: 'Kembali',
+    save: 'Simpan',
+    cancel: 'Batal',
+    close: 'Tutup',
+    delete: 'Hapus',
+    edit: 'Ubah',
+    change: 'Ganti',
+    add: 'Tambah',
+    search: 'Cari',
+    retry: 'Coba Lagi',
+    loading: 'Memuat…',
+    loadError: 'Gagal memuat data.',
+    saveError: 'Data gagal disimpan.',
+    all: 'Semua',
+    active: 'Aktif',
+    inactive: 'Nonaktif',
+    optional: 'opsional',
+    loadMore: 'Memuat lebih banyak…',
+    notes: 'Catatan',
+    total: 'Total',
+  },
+  tabs: { home: 'Beranda', orders: 'Pesanan', customers: 'Pelanggan', services: 'Layanan', profile: 'Profil' },
   roles: { owner: 'Pemilik', staff: 'Staff' },
   home: {
     greeting: (name: string) => `Halo, ${name}`,
     subtitle: 'Pantau pesanan dan buat pesanan baru.',
     readyOrders: 'Siap Diambil',
-    readyOrdersHint: 'Pesanan yang menunggu pelanggan.',
+    readyOrdersEmpty: 'Tidak ada pesanan yang menunggu diambil.',
+    seeAll: 'Lihat semua',
+    today: 'Hari ini',
+    newOrders: 'Pesanan masuk',
+    completedOrders: 'Selesai',
+    billed: 'Ditagih',
+    collected: 'Diterima',
+    outstanding: 'Belum dibayar',
+    onShelf: 'Kondisi saat ini',
+    topServices: 'Layanan terlaris',
+    soldCount: (quantity: number) => `${quantity} terjual`,
   },
   order: {
     create: 'Buat Pesanan',
+    detail: 'Detail Pesanan',
+    emptyList: 'Belum ada pesanan.',
+    searchPlaceholder: 'Cari nomor, nama, atau HP',
+    customer: 'Pelanggan',
+    searchCustomer: 'Cari pelanggan (nama atau HP)',
+    newCustomer: 'Pelanggan baru',
+    customerName: 'Nama pelanggan',
+    customerPhone: 'Nomor HP',
+    useExisting: 'Cari pelanggan lama',
+    noCustomerFound: 'Pelanggan tidak ditemukan.',
+    services: 'Layanan',
+    pickService: 'Pilih Layanan',
+    addService: 'Tambah layanan',
+    noServices: 'Belum ada layanan dipilih.',
+    noActiveServices: 'Belum ada layanan aktif.',
+    quantity: 'Jumlah',
+    discount: 'Diskon (Rp)',
+    notesLabel: 'Catatan pesanan',
+    subtotal: 'Subtotal',
+    discountLabel: 'Diskon',
+    totalLabel: 'Total',
+    estimatedDone: 'Estimasi selesai',
+    received: 'Diterima',
+    items: 'Item',
+    timeline: 'Riwayat Status',
+    payment: 'Pembayaran',
+    paid: 'Dibayar',
+    remaining: 'Sisa',
+    recordPayment: 'Catat Pembayaran',
+    paymentAmount: 'Nominal (Rp)',
+    payFull: 'Isi sisa tagihan',
+    paymentMethod: 'Metode',
+    cancelTitle: 'Batalkan Pesanan',
+    cancelReason: 'Alasan pembatalan',
+    cancelConfirm: 'Batalkan Pesanan',
+    cancelledReason: 'Alasan pembatalan',
+    overdue: 'Terlambat',
+    itemCount: (count: number, quantity: number) => `${count} layanan · ${quantity} item`,
+    viewList: 'Daftar',
+    viewCalendar: 'Kalender',
+    emptyDay: 'Tidak ada pesanan di tanggal ini.',
+    prevMonth: 'Bulan sebelumnya',
+    nextMonth: 'Bulan berikutnya',
+    goToToday: 'Hari ini',
+    weekdays: ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'],    createdBy: (name: string) => `Dibuat oleh ${name}`,
+    saveError: 'Pesanan gagal disimpan.',
+    updated: 'Status pesanan diperbarui.',
+    paymentRecorded: 'Pembayaran tercatat.',
   },
+  customers: {
+    title: 'Pelanggan',
+    searchPlaceholder: 'Cari nama atau HP',
+    empty: 'Belum ada pelanggan.',
+    add: 'Tambah Pelanggan',
+    edit: 'Ubah Pelanggan',
+    name: 'Nama',
+    phone: 'Nomor HP',
+    notes: 'Catatan',
+    orderCount: (count: number) => `${count} pesanan`,
+    lastOrder: 'Pesanan terakhir',
+    recentOrders: 'Pesanan Terbaru',
+    noOrders: 'Belum ada pesanan.',
+    allOrders: 'Lihat semua pesanan',
+    detail: 'Detail Pelanggan',
+  },
+  services: {
+    title: 'Kelola Layanan',
+    empty: 'Belum ada layanan.',
+    add: 'Tambah Layanan',
+    edit: 'Ubah Layanan',
+    code: 'Kode (huruf kapital, angka, _)',
+    codeLocked: 'Kode tidak dapat diubah',
+    name: 'Nama layanan',
+    category: 'Kategori',
+    unit: 'Satuan',
+    price: 'Harga (Rp)',
+    estimatedDays: 'Estimasi (hari)',
+    description: 'Deskripsi',
+    isActive: 'Layanan aktif',
+    showInactive: 'Tampilkan nonaktif',
+    days: (count: number) => `${count} hari`,
+  },
+  staff: {
+    title: 'Kelola Staff',
+    manage: 'Kelola Staff',
+    empty: 'Belum ada akun.',
+    add: 'Tambah Akun',
+    name: 'Nama',
+    email: 'Email',
+    phone: 'Nomor HP',
+    password: 'Password (min. 8 karakter)',
+    role: 'Peran',
+    isActive: 'Akun aktif',
+  },
+  profile: { account: 'Akun' },
 } as const
 
-const labels: Record<OrderStatus, string> = {
+const statusLabels: Record<OrderStatus, string> = {
   RECEIVED: 'Diterima',
   IN_PROGRESS: 'Dikerjakan',
   READY: 'Siap Diambil',
@@ -32,6 +157,41 @@ const labels: Record<OrderStatus, string> = {
   CANCELLED: 'Dibatalkan',
 }
 
-export function orderStatusLabel(status: OrderStatus): string {
-  return labels[status] ?? status
+const statusActions: Record<OrderStatus, string> = {
+  RECEIVED: 'Kembalikan ke Diterima',
+  IN_PROGRESS: 'Mulai Kerjakan',
+  READY: 'Tandai Siap Diambil',
+  COMPLETED: 'Selesai — Sudah Diambil',
+  CANCELLED: 'Batalkan Pesanan',
 }
+
+const paymentStatusLabels: Record<PaymentStatus, string> = {
+  UNPAID: 'Belum Dibayar',
+  PARTIAL: 'Sebagian',
+  PAID: 'Lunas',
+}
+
+const paymentMethodLabels: Record<PaymentMethod, string> = {
+  CASH: 'Tunai',
+  TRANSFER: 'Transfer',
+}
+
+const categoryLabels: Record<ServiceCategory, string> = {
+  SHOE_LAUNDRY: 'Cuci Sepatu',
+  REPAINT: 'Repaint',
+  REGLUE: 'Reglue',
+  OTHER: 'Lainnya',
+}
+
+const unitLabels: Record<ServiceUnit, string> = {
+  PAIR: 'Pasang',
+  ITEM: 'Item',
+  KG: 'Kg',
+}
+
+export const orderStatusLabel = (status: OrderStatus): string => statusLabels[status] ?? status
+export const orderStatusAction = (status: OrderStatus): string => statusActions[status] ?? status
+export const paymentStatusLabel = (status: PaymentStatus): string => paymentStatusLabels[status] ?? status
+export const paymentMethodLabel = (method: PaymentMethod): string => paymentMethodLabels[method] ?? method
+export const serviceCategoryLabel = (category: ServiceCategory): string => categoryLabels[category] ?? category
+export const serviceUnitLabel = (unit: ServiceUnit): string => unitLabels[unit] ?? unit

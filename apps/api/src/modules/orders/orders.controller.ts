@@ -2,10 +2,12 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from 
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import {
   createOrderSchema,
+  queryOrderDailyCountsSchema,
   queryOrdersSchema,
   recordPaymentSchema,
   updateOrderStatusSchema,
   type CreateOrderInput,
+  type QueryOrderDailyCountsInput,
   type QueryOrdersInput,
   type RecordPaymentInput,
   type UpdateOrderStatusInput,
@@ -33,6 +35,15 @@ export class OrdersController {
   @ApiOperation({ summary: 'Daftar pesanan dengan filter status, tanggal, dan pencarian' })
   findAll(@Query(new ZodValidationPipe(queryOrdersSchema)) query: QueryOrdersInput) {
     return this.ordersService.findAll(query)
+  }
+
+  // Harus dideklarasikan sebelum ':id', kalau tidak 'daily-counts' tertangkap sebagai id.
+  @Get('daily-counts')
+  @ApiOperation({ summary: 'Jumlah pesanan per tanggal masuk, untuk tampilan kalender' })
+  dailyCounts(
+    @Query(new ZodValidationPipe(queryOrderDailyCountsSchema)) query: QueryOrderDailyCountsInput,
+  ) {
+    return this.ordersService.dailyCounts(query)
   }
 
   @Get(':id')

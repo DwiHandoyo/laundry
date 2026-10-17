@@ -5,17 +5,19 @@ import {
   OrderStatus,
   Role,
   type CreateOrderInput,
+  type OrderDailyCountsResponse,
   type OrderResponse,
   type OrderSummaryResponse,
   type Paginated,
   type PaymentResponse,
+  type QueryOrderDailyCountsInput,
   type QueryOrdersInput,
   type RecordPaymentInput,
   type UpdateOrderStatusInput,
 } from '@laundry/shared'
 import type { AuthUser } from '../../common/decorators/current-user.decorator'
 import { AppException } from '../../common/exceptions/app.exception'
-import { zonedDayRange } from '../../common/utils/date'
+import { zonedDateString, zonedDayRange } from '../../common/utils/date'
 import { normalizePhone } from '../../common/utils/phone'
 import { PrismaService } from '../../prisma/prisma.service'
 import { OrderNumberService } from './order-number.service'
@@ -99,6 +101,63 @@ export class OrdersService {
   }
 
   async findAll(query: QueryOrdersInput): Promise<Paginated<OrderSummaryResponse>> {
+    const where = this.buildListWhere(query)
+
+    const [field, direction] = query.sort.split(':') as [
+      'receivedAt' | 'estimatedDoneAt',
+      'asc' | 'desc',
+    ]
+
+    const [rows, total] = await Promise.all([
+      this.prisma.order.findMany({
+        where,
+        orderBy: { [field]: direction },
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+        include: ORDER_SUMMARY_INCLUDE,
+      }),
+      this.prisma.order.count({ where }),
+    ])
+
+    return {
+      data: rows.map(toOrderSummaryResponse),
+      meta: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / query.limit)),
+      },
+    }
+  }
+
+  /**
+   * Jumlah pesanan per tanggal masuk untuk tampilan kalender.
+   * Filter yang sama dengan findAll, sehingga angka di kalender selalu cocok dengan daftarnya.
+   * Dikelompokkan di aplikasi (bukan SQL) karena rentang dibatasi 62 hari di skema query.
+   */
+  async dailyCounts(query: QueryOrderDailyCountsInput): Promise<OrderDailyCountsResponse> {
+    const timeZone = this.config.getOrThrow<string>('APP_TIMEZONE')
+    const rows = await this.prisma.order.findMany({
+      where: this.buildListWhere(query),
+      select: { receivedAt: true },
+    })
+
+    const counts = new Map<string, number>()
+    for (const row of rows) {
+      const date = zonedDateString(row.receivedAt, timeZone)
+      counts.set(date, (counts.get(date) ?? 0) + 1)
+    }
+
+    return {
+      data: [...counts.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, count]) => ({ date, count })),
+    }
+  }
+
+  private buildListWhere(
+    query: Pick<QueryOrdersInput, 'status' | 'search' | 'from' | 'to'> & { customerId?: string },
+  ): Prisma.OrderWhereInput {
     const timeZone = this.config.getOrThrow<string>('APP_TIMEZONE')
     const where: Prisma.OrderWhereInput = {}
 
@@ -127,31 +186,7 @@ export class OrdersService {
       ]
     }
 
-    const [field, direction] = query.sort.split(':') as [
-      'receivedAt' | 'estimatedDoneAt',
-      'asc' | 'desc',
-    ]
-
-    const [rows, total] = await Promise.all([
-      this.prisma.order.findMany({
-        where,
-        orderBy: { [field]: direction },
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
-        include: ORDER_SUMMARY_INCLUDE,
-      }),
-      this.prisma.order.count({ where }),
-    ])
-
-    return {
-      data: rows.map(toOrderSummaryResponse),
-      meta: {
-        page: query.page,
-        limit: query.limit,
-        total,
-        totalPages: Math.max(1, Math.ceil(total / query.limit)),
-      },
-    }
+    return where
   }
 
   async findOne(id: string, currentUser: AuthUser): Promise<OrderResponse> {

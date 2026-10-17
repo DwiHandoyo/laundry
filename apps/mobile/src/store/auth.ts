@@ -1,4 +1,4 @@
-import * as SecureStore from 'expo-secure-store'
+import { tokenStorage } from '@/lib/tokenStorage'
 import { create } from 'zustand'
 import type { AuthResponse, UserResponse } from '@laundry/shared'
 import { api, setAccessToken } from '@/lib/api'
@@ -17,27 +17,27 @@ export const useAuthStore = create<AuthState>((set) => ({
   hydrated: false,
   user: null,
   restore: async () => {
-    const refreshToken = await SecureStore.getItemAsync(refreshKey)
+    const refreshToken = await tokenStorage.get(refreshKey)
     if (!refreshToken) return set({ hydrated: true })
     try {
       const result = await api.post<AuthResponse>('/auth/refresh', { refreshToken })
       setAccessToken(result.accessToken)
-      await SecureStore.setItemAsync(refreshKey, result.refreshToken)
+      await tokenStorage.set(refreshKey, result.refreshToken)
       set({ user: result.user, hydrated: true })
     } catch {
-      await SecureStore.deleteItemAsync(refreshKey)
+      await tokenStorage.remove(refreshKey)
       set({ user: null, hydrated: true })
     }
   },
   login: async (email, password) => {
     const result = await api.post<AuthResponse>('/auth/login', { email, password })
     setAccessToken(result.accessToken)
-    await SecureStore.setItemAsync(refreshKey, result.refreshToken)
+    await tokenStorage.set(refreshKey, result.refreshToken)
     set({ user: result.user, hydrated: true })
   },
   logout: async () => {
     setAccessToken(null)
-    await SecureStore.deleteItemAsync(refreshKey)
+    await tokenStorage.remove(refreshKey)
     set({ user: null })
   },
 }))

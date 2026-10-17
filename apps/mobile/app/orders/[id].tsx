@@ -1,10 +1,232 @@
+import { useState } from 'react'
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
+import { Button, Card, Divider, Snackbar, Text, TextInput } from 'react-native-paper'
 import { useLocalSearchParams } from 'expo-router'
-import { StyleSheet, View } from 'react-native'
-import { Text } from 'react-native-paper'
+import { PAYMENT_METHOD_VALUES, type OrderStatus, type PaymentMethod } from '@laundry/shared'
+import { ChoiceChips } from '@/components/ChoiceChips'
+import { FormModal } from '@/components/FormModal'
+import { QueryState } from '@/components/QueryState'
+import { ScreenHeader } from '@/components/ScreenHeader'
+import { StatusChip } from '@/components/StatusChip'
+import { useOrder, useRecordPayment, useUpdateOrderStatus } from '@/hooks/useOrders'
+import { errorMessage } from '@/lib/api'
+import { formatRupiah, formatTanggal, formatTanggalJam, isOverdue, parseAmount } from '@/lib/format'
+import { id, orderStatusAction, orderStatusLabel, paymentMethodLabel, paymentStatusLabel, serviceUnitLabel } from '@/lib/i18n'
+import { dangerColor } from '@/theme'
+
+const methodOptions = PAYMENT_METHOD_VALUES.map((value) => ({ value, label: paymentMethodLabel(value) }))
 
 export default function OrderDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>()
-  return <View style={styles.container}><Text variant="headlineSmall">Detail Pesanan</Text><Text>{id}</Text></View>
+  const { id: orderId } = useLocalSearchParams<{ id: string }>()
+  const order = useOrder(orderId)
+  const updateStatus = useUpdateOrderStatus(orderId)
+  const recordPayment = useRecordPayment(orderId)
+
+  const [message, setMessage] = useState('')
+  const [cancelOpen, setCancelOpen] = useState(false)
+  const [cancelReason, setCancelReason] = useState('')
+  const [cancelError, setCancelError] = useState('')
+  const [payOpen, setPayOpen] = useState(false)
+  const [amount, setAmount] = useState('')
+  const [method, setMethod] = useState<PaymentMethod>('CASH')
+  const [payError, setPayError] = useState('')
+
+  const data = order.data
+  const remaining = data ? data.total - data.paidAmount : 0
+  const canPay = data !== undefined && data.status !== 'CANCELLED' && remaining > 0
+
+  const changeStatus = async (status: OrderStatus) => {
+    if (status === 'CANCELLED') {
+      setCancelReason('')
+      setCancelError('')
+      setCancelOpen(true)
+      return
+    }
+    try {
+      await updateStatus.mutateAsync({ status })
+      setMessage(id.order.updated)
+    } catch (cause) {
+      setMessage(errorMessage(cause, id.common.saveError))
+    }
+  }
+
+  const confirmCancel = async () => {
+    setCancelError('')
+    try {
+      await updateStatus.mutateAsync({ status: 'CANCELLED', note: cancelReason.trim() })
+      setCancelOpen(false)
+      setMessage(id.order.updated)
+    } catch (cause) {
+      setCancelError(errorMessage(cause, id.common.saveError))
+    }
+  }
+
+  const openPayment = () => {
+    setAmount(String(remaining))
+    setPayError('')
+    setPayOpen(true)
+  }
+
+  const confirmPayment = async () => {
+    setPayError('')
+    try {
+      await recordPayment.mutateAsync({ amount: parseAmount(amount), method })
+      setPayOpen(false)
+      setMessage(id.order.paymentRecorded)
+    } catch (cause) {
+      setPayError(errorMessage(cause, id.common.saveError))
+    }
+  }
+
+  return (
+    <View style={styles.screen}>
+      <ScreenHeader title={data?.orderNumber ?? id.order.detail} />
+      <QueryState isLoading={order.isLoading} isError={order.isError} onRetry={() => order.refetch()}>
+        {data && (
+          <ScrollView
+            contentContainerStyle={styles.container}
+            refreshControl={<RefreshControl refreshing={order.isRefetching} onRefresh={() => order.refetch()} />}
+          >
+            <View style={styles.row}>
+              <StatusChip status={data.status} />
+              {isOverdue(data.status, data.estimatedDoneAt) && <Text style={styles.danger}>{id.order.overdue}</Text>}
+            </View>
+
+            <Card>
+              <Card.Content style={styles.gap}>
+                <Text variant="titleMedium">{data.customer.name}</Text>
+                <Text>{data.customer.phone}</Text>
+                <Divider />
+                <Text variant="bodySmall" style={styles.muted}>
+                  {id.order.received}: {formatTanggalJam(data.receivedAt)}
+                </Text>
+                <Text variant="bodySmall" style={styles.muted}>
+                  {id.order.estimatedDone}: {formatTanggal(data.estimatedDoneAt)}
+                </Text>
+                <Text variant="bodySmall" style={styles.muted}>{id.order.createdBy(data.createdBy.name)}</Text>
+                {data.notes ? <Text>{data.notes}</Text> : null}
+                {data.status === 'CANCELLED' && data.cancelReason ? (
+                  <Text style={styles.danger}>{id.order.cancelledReason}: {data.cancelReason}</Text>
+                ) : null}
+              </Card.Content>
+            </Card>
+
+            <Card>
+              <Card.Title title={id.order.items} />
+              <Card.Content style={styles.gap}>
+                {data.items.map((item) => (
+                  <View key={item.id} style={styles.line}>
+                    <View style={styles.flex}>
+                      <Text variant="titleSmall">{item.serviceName}</Text>
+                      <Text variant="bodySmall" style={styles.muted}>
+                        {item.quantity} {serviceUnitLabel(item.serviceUnit)} × {formatRupiah(item.unitPrice)}
+                      </Text>
+                      {item.notes ? <Text variant="bodySmall">{item.notes}</Text> : null}
+                    </View>
+                    <Text>{formatRupiah(item.subtotal)}</Text>
+                  </View>
+                ))}
+                <Divider />
+                <View style={styles.line}><Text>{id.order.subtotal}</Text><Text>{formatRupiah(data.subtotal)}</Text></View>
+                {data.discount > 0 && (
+                  <View style={styles.line}><Text>{id.order.discountLabel}</Text><Text>-{formatRupiah(data.discount)}</Text></View>
+                )}
+                <View style={styles.line}>
+                  <Text variant="titleMedium">{id.order.totalLabel}</Text>
+                  <Text variant="titleMedium">{formatRupiah(data.total)}</Text>
+                </View>
+              </Card.Content>
+            </Card>
+
+            <Card>
+              <Card.Title title={id.order.payment} subtitle={paymentStatusLabel(data.paymentStatus)} />
+              <Card.Content style={styles.gap}>
+                <View style={styles.line}>
+                  <Text>{id.order.paid}</Text>
+                  <Text>{formatRupiah(data.paidAmount)}{data.paymentMethod ? ` · ${paymentMethodLabel(data.paymentMethod)}` : ''}</Text>
+                </View>
+                <View style={styles.line}><Text>{id.order.remaining}</Text><Text>{formatRupiah(Math.max(remaining, 0))}</Text></View>
+                {canPay && <Button mode="outlined" icon="cash" onPress={openPayment}>{id.order.recordPayment}</Button>}
+              </Card.Content>
+            </Card>
+
+            {(data.allowedTransitions ?? []).length > 0 && (
+              <View style={styles.gap}>
+                {(data.allowedTransitions ?? []).map((status) => (
+                  <Button
+                    key={status}
+                    mode={status === 'CANCELLED' ? 'outlined' : 'contained'}
+                    textColor={status === 'CANCELLED' ? dangerColor : undefined}
+                    loading={updateStatus.isPending && updateStatus.variables?.status === status}
+                    disabled={updateStatus.isPending}
+                    onPress={() => changeStatus(status)}
+                  >
+                    {orderStatusAction(status)}
+                  </Button>
+                ))}
+              </View>
+            )}
+
+            <Card>
+              <Card.Title title={id.order.timeline} />
+              <Card.Content style={styles.gap}>
+                {(data.statusHistory ?? []).map((entry) => (
+                  <View key={entry.id}>
+                    <Text variant="titleSmall">{orderStatusLabel(entry.toStatus)}</Text>
+                    <Text variant="bodySmall" style={styles.muted}>
+                      {formatTanggalJam(entry.createdAt)} · {entry.changedBy.name}
+                    </Text>
+                    {entry.note ? <Text variant="bodySmall">{entry.note}</Text> : null}
+                  </View>
+                ))}
+              </Card.Content>
+            </Card>
+          </ScrollView>
+        )}
+      </QueryState>
+
+      <FormModal
+        visible={cancelOpen}
+        title={id.order.cancelTitle}
+        onDismiss={() => setCancelOpen(false)}
+        onSubmit={confirmCancel}
+        submitLabel={id.order.cancelConfirm}
+        submitting={updateStatus.isPending}
+        submitDisabled={cancelReason.trim() === ''}
+        error={cancelError}
+      >
+        <TextInput label={id.order.cancelReason} value={cancelReason} onChangeText={setCancelReason} multiline />
+      </FormModal>
+
+      <FormModal
+        visible={payOpen}
+        title={id.order.recordPayment}
+        onDismiss={() => setPayOpen(false)}
+        onSubmit={confirmPayment}
+        submitting={recordPayment.isPending}
+        submitDisabled={parseAmount(amount) < 1}
+        error={payError}
+      >
+        <Text>{id.order.remaining}: {formatRupiah(Math.max(remaining, 0))}</Text>
+        <TextInput label={id.order.paymentAmount} value={amount} onChangeText={setAmount} keyboardType="number-pad" />
+        <Button onPress={() => setAmount(String(remaining))}>{id.order.payFull}</Button>
+        <Text variant="labelLarge">{id.order.paymentMethod}</Text>
+        <ChoiceChips options={methodOptions} value={method} onChange={setMethod} />
+      </FormModal>
+
+      <Snackbar visible={message !== ''} onDismiss={() => setMessage('')} duration={3000}>{message}</Snackbar>
+    </View>
+  )
 }
 
-const styles = StyleSheet.create({ container: { flex: 1, padding: 20, gap: 12 } })
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  container: { padding: 16, gap: 12 },
+  gap: { gap: 8 },
+  row: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  line: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  flex: { flex: 1 },
+  muted: { color: '#666' },
+  danger: { color: dangerColor },
+})

@@ -11,6 +11,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "prisma:seed": "ts-node prisma/seed.ts",
+    "prisma:seed:demo": "ts-node prisma/seed-demo.ts",
     "prisma:studio": "prisma studio",
     "test": "jest --config jest.config.js",
     "test:watch": "jest --config jest.config.js --watch",
