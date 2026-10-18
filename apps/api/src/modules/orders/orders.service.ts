@@ -55,12 +55,14 @@ export class OrdersService {
       throw new AppException('FORBIDDEN_ROLE', { field: 'discount' })
     }
 
+    const { organizationId } = currentUser
     const order = await this.prisma.$transaction(async (tx) => {
-      const customerId = await this.resolveCustomer(tx, dto)
+      const customerId = await this.resolveCustomer(tx, organizationId, dto)
 
-      // Harga SELALU dari database, tidak pernah dari client.
+      // Harga SELALU dari database, tidak pernah dari client. Layanan organisasi lain
+      // tidak ikut terbaca, sehingga ditolak assertAllServicesFound sebagai tidak ditemukan.
       const services = await tx.service.findMany({
-        where: { id: { in: dto.items.map((i) => i.serviceId) } },
+        where: { id: { in: dto.items.map((i) => i.serviceId) }, organizationId },
       })
       assertAllServicesFound(services, dto.items)
       assertAllServicesActive(services)
@@ -70,10 +72,11 @@ export class OrdersService {
       const receivedAt = new Date()
       const estimatedDoneAt = calculateEstimatedDoneAt(services, receivedAt)
 
-      const orderNumber = await this.orderNumberService.next(tx, receivedAt)
+      const orderNumber = await this.orderNumberService.next(tx, organizationId, receivedAt)
 
       return tx.order.create({
         data: {
+          organizationId,
           orderNumber,
           customerId,
           createdById: currentUser.id,
@@ -100,8 +103,11 @@ export class OrdersService {
     return toOrderResponse(order, currentUser.role)
   }
 
-  async findAll(query: QueryOrdersInput): Promise<Paginated<OrderSummaryResponse>> {
-    const where = this.buildListWhere(query)
+  async findAll(
+    organizationId: string,
+    query: QueryOrdersInput,
+  ): Promise<Paginated<OrderSummaryResponse>> {
+    const where = this.buildListWhere(organizationId, query)
 
     const [field, direction] = query.sort.split(':') as [
       'receivedAt' | 'estimatedDoneAt',
@@ -135,10 +141,13 @@ export class OrdersService {
    * Filter yang sama dengan findAll, sehingga angka di kalender selalu cocok dengan daftarnya.
    * Dikelompokkan di aplikasi (bukan SQL) karena rentang dibatasi 62 hari di skema query.
    */
-  async dailyCounts(query: QueryOrderDailyCountsInput): Promise<OrderDailyCountsResponse> {
+  async dailyCounts(
+    organizationId: string,
+    query: QueryOrderDailyCountsInput,
+  ): Promise<OrderDailyCountsResponse> {
     const timeZone = this.config.getOrThrow<string>('APP_TIMEZONE')
     const rows = await this.prisma.order.findMany({
-      where: this.buildListWhere(query),
+      where: this.buildListWhere(organizationId, query),
       select: { receivedAt: true },
     })
 
@@ -155,11 +164,13 @@ export class OrdersService {
     }
   }
 
+  /** Satu-satunya pembentuk filter daftar pesanan — selalu diawali organisasi pemanggil. */
   private buildListWhere(
+    organizationId: string,
     query: Pick<QueryOrdersInput, 'status' | 'search' | 'from' | 'to'> & { customerId?: string },
   ): Prisma.OrderWhereInput {
     const timeZone = this.config.getOrThrow<string>('APP_TIMEZONE')
-    const where: Prisma.OrderWhereInput = {}
+    const where: Prisma.OrderWhereInput = { organizationId }
 
     if (query.status) {
       const statuses = query.status
@@ -190,8 +201,8 @@ export class OrdersService {
   }
 
   async findOne(id: string, currentUser: AuthUser): Promise<OrderResponse> {
-    const order = await this.prisma.order.findUnique({
-      where: { id },
+    const order = await this.prisma.order.findFirst({
+      where: { id, organizationId: currentUser.organizationId },
       include: ORDER_FULL_INCLUDE,
     })
     if (!order) throw new AppException('RESOURCE_NOT_FOUND')
@@ -205,7 +216,9 @@ export class OrdersService {
     currentUser: AuthUser,
   ): Promise<OrderResponse> {
     const order = await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.order.findUnique({ where: { id } })
+      const existing = await tx.order.findFirst({
+        where: { id, organizationId: currentUser.organizationId },
+      })
       if (!existing) throw new AppException('RESOURCE_NOT_FOUND')
 
       const target = dto.status as OrderStatus
@@ -249,10 +262,12 @@ export class OrdersService {
   async recordPayment(
     id: string,
     dto: RecordPaymentInput,
-    _currentUser: AuthUser,
+    currentUser: AuthUser,
   ): Promise<PaymentResponse> {
     return this.prisma.$transaction(async (tx) => {
-      const existing = await tx.order.findUnique({ where: { id } })
+      const existing = await tx.order.findFirst({
+        where: { id, organizationId: currentUser.organizationId },
+      })
       if (!existing) throw new AppException('RESOURCE_NOT_FOUND')
 
       if (existing.status === OrderStatus.CANCELLED) {
@@ -294,21 +309,26 @@ export class OrdersService {
    */
   private async resolveCustomer(
     tx: Prisma.TransactionClient,
+    organizationId: string,
     dto: CreateOrderInput,
   ): Promise<string> {
     if (dto.customerId) {
-      const customer = await tx.customer.findUnique({ where: { id: dto.customerId } })
+      const customer = await tx.customer.findFirst({
+        where: { id: dto.customerId, organizationId },
+      })
       if (!customer) throw new AppException('RESOURCE_NOT_FOUND', { customerId: dto.customerId })
       return customer.id
     }
 
     const inline = dto.customer!
     const phone = normalizePhone(inline.phone)
-    const existing = await tx.customer.findUnique({ where: { phone } })
+    const existing = await tx.customer.findUnique({
+      where: { organizationId_phone: { organizationId, phone } },
+    })
     if (existing) return existing.id
 
     const created = await tx.customer.create({
-      data: { name: inline.name, phone, notes: inline.notes ?? null },
+      data: { organizationId, name: inline.name, phone, notes: inline.notes ?? null },
     })
     return created.id
   }

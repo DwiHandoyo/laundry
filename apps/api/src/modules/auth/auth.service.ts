@@ -2,10 +2,30 @@ import { Injectable } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { JwtService, type JwtSignOptions } from '@nestjs/jwt'
 import * as argon2 from 'argon2'
-import type { AuthResponse, LoginInput, RefreshInput, UserResponse } from '@laundry/shared'
+import {
+  Role,
+  type AuthResponse,
+  type LoginInput,
+  type MeResponse,
+  type OrganizationSummary,
+  type RefreshInput,
+  type RegisterInput,
+} from '@laundry/shared'
 import { AppException } from '../../common/exceptions/app.exception'
+import { normalizePhone } from '../../common/utils/phone'
 import { PrismaService } from '../../prisma/prisma.service'
+import { DEFAULT_SERVICES } from '../services/default-services'
 import type { JwtPayload } from './jwt.strategy'
+
+const WITH_ORGANIZATION = { organization: { select: { id: true, name: true } } } as const
+
+type TokenSubject = {
+  id: string
+  email: string
+  name: string
+  role: Role
+  organization: OrganizationSummary
+}
 
 @Injectable()
 export class AuthService {
@@ -20,7 +40,10 @@ export class AuthService {
   }
 
   async login(input: LoginInput): Promise<AuthResponse> {
-    const user = await this.prisma.user.findUnique({ where: { email: input.email } })
+    const user = await this.prisma.user.findUnique({
+      where: { email: input.email },
+      include: WITH_ORGANIZATION,
+    })
 
     // Email tidak terdaftar dan password salah menghasilkan respons yang SAMA PERSIS,
     // supaya tidak membocorkan email mana yang terdaftar.
@@ -33,7 +56,42 @@ export class AuthService {
     if (!valid) throw new AppException('INVALID_CREDENTIALS')
     if (!user.isActive) throw new AppException('ACCOUNT_INACTIVE')
 
-    return this.issueTokens(user.id, user.email, user.role, user.name)
+    return this.issueTokens(user)
+  }
+
+  /**
+   * Pendaftaran mandiri: organisasi baru, akun OWNER pertamanya, dan layanan awal —
+   * dalam satu transaksi supaya tidak pernah ada organisasi tanpa pemilik.
+   */
+  async register(input: RegisterInput): Promise<AuthResponse> {
+    const phone = input.phone ? normalizePhone(input.phone) : null
+    if (await this.prisma.user.findUnique({ where: { email: input.email } })) {
+      throw new AppException('USER_EMAIL_TAKEN')
+    }
+    if (phone && (await this.prisma.user.findUnique({ where: { phone } }))) {
+      throw new AppException('USER_PHONE_TAKEN')
+    }
+
+    const passwordHash = await AuthService.hashPassword(input.password)
+    const user = await this.prisma.$transaction(async (tx) => {
+      const organization = await tx.organization.create({ data: { name: input.organizationName } })
+      await tx.service.createMany({
+        data: DEFAULT_SERVICES.map((service) => ({ ...service, organizationId: organization.id })),
+      })
+      return tx.user.create({
+        data: {
+          organizationId: organization.id,
+          name: input.name,
+          email: input.email,
+          phone,
+          passwordHash,
+          role: Role.OWNER,
+        },
+        include: WITH_ORGANIZATION,
+      })
+    })
+
+    return this.issueTokens(user)
   }
 
   async refresh(input: RefreshInput): Promise<AuthResponse> {
@@ -49,16 +107,22 @@ export class AuthService {
 
     if (payload.type !== 'refresh') throw new AppException('TOKEN_INVALID')
 
-    const user = await this.prisma.user.findUnique({ where: { id: payload.sub } })
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      include: WITH_ORGANIZATION,
+    })
     if (!user) throw new AppException('TOKEN_INVALID')
     if (!user.isActive) throw new AppException('ACCOUNT_INACTIVE')
 
     // Rotasi: token lama tidak dipakai lagi karena client menyimpan yang baru.
-    return this.issueTokens(user.id, user.email, user.role, user.name)
+    return this.issueTokens(user)
   }
 
-  async me(userId: string): Promise<UserResponse> {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } })
+  async me(userId: string): Promise<MeResponse> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: WITH_ORGANIZATION,
+    })
     if (!user) throw new AppException('RESOURCE_NOT_FOUND')
     return {
       id: user.id,
@@ -67,18 +131,17 @@ export class AuthService {
       phone: user.phone,
       role: user.role,
       isActive: user.isActive,
+      organization: user.organization,
     }
   }
 
-  private async issueTokens(
-    id: string,
-    email: string,
-    role: UserResponse['role'],
-    name: string,
-  ): Promise<AuthResponse> {
+  private async issueTokens(user: TokenSubject): Promise<AuthResponse> {
+    const { id, email, role, name, organization } = user
     const accessExpires = this.config.getOrThrow<string>('JWT_ACCESS_EXPIRES_IN')
     const refreshExpires = this.config.getOrThrow<string>('JWT_REFRESH_EXPIRES_IN')
 
+    // organizationId sengaja TIDAK masuk token: JwtStrategy membacanya dari database
+    // di setiap request, sehingga perubahan keanggotaan langsung berlaku.
     const [accessToken, refreshToken] = await Promise.all([
       this.jwt.signAsync(
         { sub: id, email, role, type: 'access' } satisfies JwtPayload,
@@ -100,7 +163,7 @@ export class AuthService {
       accessToken,
       refreshToken,
       expiresIn: parseDuration(accessExpires),
-      user: { id, name, email, role },
+      user: { id, name, email, role, organization },
     }
   }
 }

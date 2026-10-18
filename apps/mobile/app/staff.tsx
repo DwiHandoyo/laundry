@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native'
 import { FAB, List, Switch, Text, TextInput } from 'react-native-paper'
-import { ROLE_VALUES, type Role } from '@laundry/shared'
+import { ROLE_VALUES, type Role, type UserResponse } from '@laundry/shared'
 import { ChoiceChips } from '@/components/ChoiceChips'
 import { FormModal } from '@/components/FormModal'
 import { QueryState } from '@/components/QueryState'
@@ -29,6 +29,29 @@ export default function StaffScreen() {
   const [role, setRole] = useState<Role>('STAFF')
   const [error, setError] = useState('')
   const [toggleError, setToggleError] = useState('')
+
+  // Ubah peran akun lain. Peran akun sendiri tidak bisa diubah dari sini, supaya pemilik
+  // tidak mengunci dirinya sendiri; server juga menolak menurunkan pemilik aktif terakhir.
+  const [editing, setEditing] = useState<UserResponse | null>(null)
+  const [editRole, setEditRole] = useState<Role>('STAFF')
+  const [editError, setEditError] = useState('')
+
+  const openEdit = (user: UserResponse) => {
+    setEditing(user)
+    setEditRole(user.role)
+    setEditError('')
+  }
+
+  const submitEdit = async () => {
+    if (!editing) return
+    setEditError('')
+    try {
+      await updateUser.mutateAsync({ id: editing.id, role: editRole })
+      setEditing(null)
+    } catch (cause) {
+      setEditError(errorMessage(cause, id.common.saveError))
+    }
+  }
 
   const openForm = () => {
     setName('')
@@ -82,8 +105,9 @@ export default function StaffScreen() {
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <List.Item
-              title={item.name}
+              title={item.id === currentUserId ? `${item.name} (${id.staff.you})` : item.name}
               description={`${item.email} · ${roleLabel(item.role)}${item.isActive ? '' : ` · ${id.common.inactive}`}`}
+              onPress={item.id === currentUserId ? undefined : () => openEdit(item)}
               right={() => (
                 <Switch
                   value={item.isActive}
@@ -114,6 +138,22 @@ export default function StaffScreen() {
         <Text variant="labelLarge">{id.staff.role}</Text>
         <ChoiceChips options={roleOptions} value={role} onChange={setRole} />
       </FormModal>
+
+      <FormModal
+        visible={editing !== null}
+        title={id.staff.edit}
+        onDismiss={() => setEditing(null)}
+        onSubmit={submitEdit}
+        submitting={updateUser.isPending}
+        submitDisabled={editing?.role === editRole}
+        error={editError}
+      >
+        <Text variant="titleMedium">{editing?.name}</Text>
+        <Text style={styles.muted}>{editing?.email}</Text>
+        <Text variant="labelLarge">{id.staff.role}</Text>
+        <ChoiceChips options={roleOptions} value={editRole} onChange={setEditRole} />
+        <Text variant="bodySmall" style={styles.muted}>{id.staff.roleHint}</Text>
+      </FormModal>
     </View>
   )
 }
@@ -122,5 +162,6 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   list: { paddingBottom: 96 },
   error: { color: '#B71C1C', padding: 16 },
+  muted: { color: '#666' },
   fab: { position: 'absolute', right: 16, bottom: 16 },
 })

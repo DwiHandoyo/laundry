@@ -20,8 +20,11 @@ export default function ProfileScreen() {
     <View style={styles.container}>
       <Text variant="headlineSmall">{user?.name}</Text>
       <Text>{user?.email}</Text>
-      <Text>{user?.role === 'OWNER' ? id.roles.owner : id.roles.staff}</Text>
+      <Text>{user?.role === 'OWNER' ? id.roles.owner : id.roles.staff} · {user?.organization.name}</Text>
       <Divider />
+      <Button mode="outlined" icon="store-outline" onPress={() => router.push('/organization')}>
+        {id.profile.organization}
+      </Button>
       {user?.role === 'OWNER' && (
         <Button mode="outlined" icon="account-cog-outline" onPress={() => router.push('/staff')}>{id.staff.manage}</Button>
       )}

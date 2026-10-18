@@ -8,6 +8,7 @@ import {
   type QueryCustomersInput,
   type UpdateCustomerInput,
 } from '@laundry/shared'
+import { CurrentUser, type AuthUser } from '../../common/decorators/current-user.decorator'
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe'
 import { CustomersService } from './customers.service'
 
@@ -19,20 +20,26 @@ export class CustomersController {
 
   @Get()
   @ApiOperation({ summary: 'Daftar pelanggan, cari lewat nama atau nomor HP' })
-  findAll(@Query(new ZodValidationPipe(queryCustomersSchema)) query: QueryCustomersInput) {
-    return this.customersService.findAll(query)
+  findAll(
+    @Query(new ZodValidationPipe(queryCustomersSchema)) query: QueryCustomersInput,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.customersService.findAll(user.organizationId, query)
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Detail pelanggan + 5 pesanan terakhir' })
-  findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.customersService.findOne(id)
+  findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.customersService.findOne(user.organizationId, id)
   }
 
   @Post()
   @ApiOperation({ summary: 'Tambah pelanggan' })
-  create(@Body(new ZodValidationPipe(createCustomerSchema)) body: CreateCustomerInput) {
-    return this.customersService.create(body)
+  create(
+    @Body(new ZodValidationPipe(createCustomerSchema)) body: CreateCustomerInput,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.customersService.create(user.organizationId, body)
   }
 
   @Patch(':id')
@@ -40,7 +47,8 @@ export class CustomersController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(updateCustomerSchema)) body: UpdateCustomerInput,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.customersService.update(id, body)
+    return this.customersService.update(user.organizationId, id, body)
   }
 }

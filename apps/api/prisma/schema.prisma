@@ -44,59 +44,117 @@ enum PaymentMethod {
   TRANSFER
 }
 
-model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  name         String
-  email        String   @unique
-  phone        String?  @unique
-  passwordHash String
-  role         Role     @default(STAFF)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+/// Satu usaha laundry (tenant). Semua data operasional dimiliki tepat satu organisasi.
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  address   String?
+  phone     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
+  users          User[]
+  customers      Customer[]
+  services       Service[]
+  orders         Order[]
+  orderSequences OrderSequence[]
+  bankAccounts   OrganizationBankAccount[]
+  logo           OrganizationLogo?
+
+  @@map("organizations")
+}
+
+model OrganizationBankAccount {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  bankName       String
+  accountNumber  String
+  accountHolder  String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("organization_bank_accounts")
+}
+
+/// Dipisah dari Organization supaya byte gambar tidak ikut terbaca di setiap query organisasi.
+model OrganizationLogo {
+  organizationId String   @id @db.Uuid
+  data           Bytes
+  mimeType       String
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("organization_logos")
+}
+
+model User {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  name           String
+  email          String   @unique
+  phone          String?  @unique
+  passwordHash   String
+  role           Role     @default(STAFF)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization  Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   createdOrders Order[]              @relation("OrderCreatedBy")
   statusChanges OrderStatusHistory[]
 
+  @@index([organizationId])
   @@map("users")
 }
 
 model Customer {
-  id        String   @id @default(uuid()) @db.Uuid
-  name      String
-  phone     String   @unique
-  notes     String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  name           String
+  phone          String
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  orders Order[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  orders       Order[]
 
-  @@index([name])
+  // Nomor HP unik per organisasi — dua usaha boleh punya pelanggan dengan nomor yang sama.
+  @@unique([organizationId, phone])
+  @@index([organizationId, name])
   @@map("customers")
 }
 
 model Service {
-  id            String          @id @default(uuid()) @db.Uuid
-  code          String          @unique
-  name          String
-  category      ServiceCategory
-  unit          ServiceUnit     @default(PAIR)
-  price         Int
-  estimatedDays Int             @default(3)
-  description   String?
-  isActive      Boolean         @default(true)
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  code           String
+  name           String
+  category       ServiceCategory
+  unit           ServiceUnit     @default(PAIR)
+  price          Int
+  estimatedDays  Int             @default(3)
+  description    String?
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
-  orderItems OrderItem[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  orderItems   OrderItem[]
 
-  @@index([isActive, category])
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive, category])
   @@map("services")
 }
 
 model Order {
   id              String         @id @default(uuid()) @db.Uuid
-  orderNumber     String         @unique
+  organizationId  String         @db.Uuid
+  orderNumber     String
   customerId      String         @db.Uuid
   createdById     String         @db.Uuid
   status          OrderStatus    @default(RECEIVED)
@@ -115,15 +173,17 @@ model Order {
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
+  organization  Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   customer      Customer             @relation(fields: [customerId], references: [id], onDelete: Restrict)
   createdBy     User                 @relation("OrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   items         OrderItem[]
   statusHistory OrderStatusHistory[]
 
-  @@index([status, createdAt(sort: Desc)])
+  // Nomor pesanan berurutan per organisasi per hari, jadi unik per organisasi.
+  @@unique([organizationId, orderNumber])
+  @@index([organizationId, status, createdAt(sort: Desc)])
+  @@index([organizationId, receivedAt(sort: Desc)])
   @@index([customerId])
-  @@index([createdAt(sort: Desc)])
-  @@index([receivedAt(sort: Desc)])
   @@map("orders")
 }
 
@@ -164,8 +224,12 @@ model OrderStatusHistory {
 }
 
 model OrderSequence {
-  date       String @id
-  lastNumber Int    @default(0)
+  organizationId String @db.Uuid
+  date           String
+  lastNumber     Int    @default(0)
 
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, date])
   @@map("order_sequences")
 }

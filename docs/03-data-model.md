@@ -96,13 +96,32 @@ Label Bahasa Indonesia untuk setiap nilai ada di [glosarium](00-overview.md#glos
 
 ## Tabel
 
+### `Organization` — usaha laundry (tenant)
+
+Setiap data operasional (`User`, `Customer`, `Service`, `Order`, `OrderSequence`) memiliki kolom `organizationId` wajib. Satu server bisa melayani banyak usaha, dan tiap usaha hanya melihat datanya sendiri. Organisasi dibuat lewat pendaftaran mandiri (`POST /auth/register`).
+
+| Kolom | Tipe | Null | Keterangan |
+|---|---|---|---|
+| `id` | uuid | — | |
+| `name` | string | — | Nama usaha, tampil di aplikasi dan (nanti) struk |
+| `address` | string | ya | |
+| `phone` | string | ya | Dinormalkan ke +62 |
+| `createdAt` / `updatedAt` | datetime | — | |
+
+**`OrganizationBankAccount`** — rekening untuk pembayaran transfer: `organizationId`, `bankName`, `accountNumber`, `accountHolder`. Satu organisasi boleh punya beberapa. Dihapus permanen karena tidak direferensikan data lain.
+
+**`OrganizationLogo`** — `organizationId` (PK), `data` (bytea, maks 512 KB), `mimeType`, `updatedAt`. Dipisah dari `Organization` supaya byte gambar tidak ikut terbaca di setiap query organisasi.
+
+**Pemilik.** Satu organisasi boleh punya lebih dari satu `OWNER`; pemilik aktif terakhir tidak bisa diturunkan atau dinonaktifkan (`LAST_OWNER`), karena organisasi tanpa pemilik tidak bisa lagi mengelola akun, layanan, maupun profilnya.
+
 ### `User` — akun staff & pemilik
 
 | Kolom | Tipe | Null | Default | Keterangan |
 |---|---|---|---|---|
 | `id` | uuid | — | `uuid()` | |
+| `organizationId` | uuid | — | | Satu akun milik tepat satu organisasi |
 | `name` | string | — | | Nama tampil, muncul di riwayat status |
-| `email` | string | — | | **Unik.** Dipakai untuk login |
+| `email` | string | — | | **Unik lintas organisasi.** Dipakai untuk login tanpa memilih organisasi |
 | `phone` | string | ya | | Unik bila diisi |
 | `passwordHash` | string | — | | argon2id. **Tidak pernah** keluar dari API |
 | `role` | `Role` | — | `STAFF` | |
@@ -115,7 +134,8 @@ Label Bahasa Indonesia untuk setiap nilai ada di [glosarium](00-overview.md#glos
 |---|---|---|---|---|
 | `id` | uuid | — | `uuid()` | |
 | `name` | string | — | | |
-| `phone` | string | — | | **Unik.** Kunci pencarian utama saat input pesanan |
+| `organizationId` | uuid | — | | |
+| `phone` | string | — | | **Unik per organisasi.** Kunci pencarian utama saat input pesanan |
 | `notes` | string | ya | | Catatan bebas, mis. "sepatu putih, jangan disikat keras" |
 | `createdAt` / `updatedAt` | datetime | — | otomatis | |
 
@@ -194,6 +214,7 @@ Tabel bantu, bukan bagian domain. Menjamin `orderNumber` berurutan tanpa bentrok
 
 | Kolom | Tipe | Keterangan |
 |---|---|---|
+| `organizationId` | uuid PK | Bersama `date` — tiap organisasi punya urutan sendiri |
 | `date` | string PK | Format `YYYYMMDD` zona Asia/Jakarta |
 | `lastNumber` | int | Nomor terakhir yang sudah dipakai hari itu |
 
@@ -201,7 +222,7 @@ Tabel bantu, bukan bagian domain. Menjamin `orderNumber` berurutan tanpa bentrok
 
 ## Skema Prisma
 
-Siap disalin ke `apps/api/prisma/schema.prisma`.
+> **Sumber kebenaran adalah [`apps/api/prisma/schema.prisma`](../apps/api/prisma/schema.prisma).** Salinan di bawah adalah rancangan awal sebelum multi-tenant dan belum memuat `Organization` beserta kolom `organizationId` — lihat bagian [`Organization`](#organization--usaha-laundry-tenant) di atas.
 
 ```prisma
 generator client {
@@ -422,9 +443,9 @@ RETURNING last_number;
 
 Row lock pada baris tanggal berjalan menyerialkan pembuatan pesanan yang bersamaan. Pada volume outlet laundry ini tidak terasa, dan menghilangkan seluruh kelas bug nomor ganda. Menghitung `COUNT(*) + 1` **tidak aman** — dua request bersamaan akan menghasilkan nomor yang sama.
 
-### `Customer.phone` unik
+### `Customer.phone` unik per organisasi
 
-Nomor HP adalah identitas praktis pelanggan di konteks ini, dan staff mencari pelanggan dengan mengetik nomor. Keunikan mencegah data pelanggan yang sama tercecer di beberapa baris.
+Nomor HP adalah identitas praktis pelanggan di konteks ini, dan staff mencari pelanggan dengan mengetik nomor. Keunikan mencegah data pelanggan yang sama tercecer di beberapa baris. Keunikannya **per organisasi** (`@@unique([organizationId, phone])`): pelanggan yang sama boleh terdaftar di dua usaha berbeda tanpa saling melihat. Hal yang sama berlaku untuk `Service.code` dan `Order.orderNumber`.
 
 Nomor dinormalkan sebelum disimpan (buang spasi/tanda hubung, `08…` → `+628…`) supaya `0812-3456-7890` dan `081234567890` tidak menjadi dua pelanggan berbeda.
 

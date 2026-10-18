@@ -10,6 +10,7 @@ import { AuthModule } from './modules/auth/auth.module'
 import { CustomersModule } from './modules/customers/customers.module'
 import { HealthModule } from './modules/health/health.module'
 import { OrdersModule } from './modules/orders/orders.module'
+import { OrganizationModule } from './modules/organization/organization.module'
 import { ReportsModule } from './modules/reports/reports.module'
 import { ServicesModule } from './modules/services/services.module'
 import { UsersModule } from './modules/users/users.module'
@@ -42,6 +43,7 @@ import { UsersModule } from './modules/users/users.module'
     PrismaModule,
     AuthModule,
     UsersModule,
+    OrganizationModule,
     ServicesModule,
     CustomersModule,
     OrdersModule,

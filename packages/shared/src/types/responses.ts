@@ -16,11 +16,38 @@ export interface UserResponse {
   isActive: boolean
 }
 
+export interface OrganizationSummary {
+  id: string
+  name: string
+}
+
 export interface AuthResponse {
   accessToken: string
   refreshToken: string
   expiresIn: number
-  user: Pick<UserResponse, 'id' | 'name' | 'email' | 'role'>
+  user: Pick<UserResponse, 'id' | 'name' | 'email' | 'role'> & { organization: OrganizationSummary }
+}
+
+/** GET /auth/me */
+export interface MeResponse extends UserResponse {
+  organization: OrganizationSummary
+}
+
+export interface BankAccountResponse {
+  id: string
+  bankName: string
+  accountNumber: string
+  accountHolder: string
+}
+
+export interface OrganizationResponse {
+  id: string
+  name: string
+  address: string | null
+  phone: string | null
+  /** null bila belum ada logo. Berubah setiap logo diganti — dipakai client untuk membuang cache gambar. */
+  logoUpdatedAt: string | null
+  bankAccounts: BankAccountResponse[]
 }
 
 export interface ServiceResponse {

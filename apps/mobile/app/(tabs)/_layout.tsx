@@ -1,6 +1,6 @@
 import type { ColorValue } from 'react-native'
-import { Tabs } from 'expo-router'
-import { Icon } from 'react-native-paper'
+import { Redirect, Tabs } from 'expo-router'
+import { Icon, useTheme } from 'react-native-paper'
 import { id } from '@/lib/i18n'
 import { useAuthStore } from '@/store/auth'
 
@@ -11,9 +11,15 @@ const icon = (source: string) =>
   }
 
 export default function TabsLayout() {
-  const isOwner = useAuthStore((state) => state.user?.role === 'OWNER')
+  const theme = useTheme()
+  const user = useAuthStore((state) => state.user)
+  // Tanpa sesi, layar tab tidak dirender sama sekali — mencegah request data tanpa token
+  // dalam jeda sebelum AuthGate mengalihkan ke layar Masuk.
+  if (!user) return <Redirect href="/login" />
+
+  const isOwner = user.role === 'OWNER'
   return (
-    <Tabs>
+    <Tabs screenOptions={{ sceneStyle: { backgroundColor: theme.colors.background } }}>
       <Tabs.Screen name="index" options={{ title: id.tabs.home, tabBarIcon: icon('home-outline') }} />
       <Tabs.Screen name="orders" options={{ title: id.tabs.orders, tabBarIcon: icon('clipboard-list-outline') }} />
       <Tabs.Screen name="customers" options={{ title: id.tabs.customers, tabBarIcon: icon('account-multiple-outline') }} />

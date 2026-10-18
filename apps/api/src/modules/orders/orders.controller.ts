@@ -33,8 +33,11 @@ export class OrdersController {
 
   @Get()
   @ApiOperation({ summary: 'Daftar pesanan dengan filter status, tanggal, dan pencarian' })
-  findAll(@Query(new ZodValidationPipe(queryOrdersSchema)) query: QueryOrdersInput) {
-    return this.ordersService.findAll(query)
+  findAll(
+    @Query(new ZodValidationPipe(queryOrdersSchema)) query: QueryOrdersInput,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.ordersService.findAll(user.organizationId, query)
   }
 
   // Harus dideklarasikan sebelum ':id', kalau tidak 'daily-counts' tertangkap sebagai id.
@@ -42,8 +45,9 @@ export class OrdersController {
   @ApiOperation({ summary: 'Jumlah pesanan per tanggal masuk, untuk tampilan kalender' })
   dailyCounts(
     @Query(new ZodValidationPipe(queryOrderDailyCountsSchema)) query: QueryOrderDailyCountsInput,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.ordersService.dailyCounts(query)
+    return this.ordersService.dailyCounts(user.organizationId, query)
   }
 
   @Get(':id')

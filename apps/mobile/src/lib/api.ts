@@ -19,15 +19,36 @@ export class ApiError extends Error {
 
 type ErrorBody = { message?: string; code?: string; details?: Record<string, unknown> }
 
-async function rawRequest<T>(path: string, init: RequestInit = {}): Promise<{ response: Response; body: T | null }> {
+type BodyKind = 'json' | 'dataUri'
+
+/** Ubah respons gambar menjadi data URI, supaya bisa dipakai <Image> di HP maupun web. */
+function blobToDataUri(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+}
+
+async function rawRequest<T>(
+  path: string,
+  init: RequestInit = {},
+  kind: BodyKind = 'json',
+): Promise<{ response: Response; body: T | null }> {
+  // FormData: biarkan fetch mengisi Content-Type multipart beserta boundary-nya sendiri.
+  const isForm = typeof FormData !== 'undefined' && init.body instanceof FormData
   const response = await fetch(`${baseUrl}${path}`, {
     ...init,
     headers: {
-      'Content-Type': 'application/json',
+      ...(isForm ? {} : { 'Content-Type': 'application/json' }),
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...init.headers,
     },
   })
+  if (kind === 'dataUri' && response.ok) {
+    return { response, body: (await blobToDataUri(await response.blob())) as T }
+  }
   const body = await response.json().catch(() => null)
   return { response, body }
 }
@@ -50,14 +71,19 @@ async function refreshAccessToken(): Promise<string> {
   return refreshInFlight
 }
 
-export async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
-  const { response, body } = await rawRequest<T>(path, init).catch(() => {
+export async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  retry = true,
+  kind: BodyKind = 'json',
+): Promise<T> {
+  const { response, body } = await rawRequest<T>(path, init, kind).catch(() => {
     throw new ApiError('Tidak dapat terhubung ke server. Periksa koneksi internet.', 0)
   })
   const error = body as ErrorBody | null
   if (response.status === 401 && retry && error?.code === 'TOKEN_EXPIRED') {
     await refreshAccessToken()
-    return request<T>(path, init, false)
+    return request<T>(path, init, false, kind)
   }
   if (!response.ok) {
     throw new ApiError(error?.message ?? 'Permintaan gagal.', response.status, error?.code, error?.details)
@@ -69,6 +95,12 @@ export const api = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) }),
   patch: <T>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
+  delete: <T = void>(path: string) => request<T>(path, { method: 'DELETE' }),
+  /** Kirim multipart/form-data (mis. unggah logo). */
+  upload: <T>(path: string, form: FormData, method: 'POST' | 'PUT' = 'PUT') =>
+    request<T>(path, { method, body: form }),
+  /** Ambil gambar terautentikasi sebagai data URI. */
+  getDataUri: (path: string) => request<string>(path, {}, true, 'dataUri'),
 }
 
 export function errorMessage(cause: unknown, fallback: string): string {

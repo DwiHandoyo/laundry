@@ -181,11 +181,12 @@ const ORDERS: DemoOrder[] = [
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000)
 const addHours = (date: Date, hours: number) => new Date(date.getTime() + hours * 3_600_000)
 
-async function ensureStaff() {
+async function ensureStaff(organizationId: string) {
   const existing = await prisma.user.findUnique({ where: { email: STAFF.email } })
   if (existing) return existing
   return prisma.user.create({
     data: {
+      organizationId,
       name: STAFF.name,
       email: STAFF.email,
       passwordHash: await argon2.hash(STAFF.password, { type: argon2.argon2id }),
@@ -202,11 +203,14 @@ async function main(): Promise<void> {
   const owner = await prisma.user.findFirst({ where: { role: Role.OWNER }, orderBy: { createdAt: 'asc' } })
   if (!owner) throw new Error('Akun owner belum ada. Jalankan `npm run api:seed` lebih dulu.')
 
-  const services = await prisma.service.findMany()
+  // Semua data demo masuk ke organisasi milik owner tersebut.
+  const { organizationId } = owner
+
+  const services = await prisma.service.findMany({ where: { organizationId } })
   const byCode = new Map<string, Service>(services.map((s) => [s.code, s]))
   if (byCode.size === 0) throw new Error('Layanan belum ada. Jalankan `npm run api:seed` lebih dulu.')
 
-  const staff = await ensureStaff()
+  const staff = await ensureStaff(organizationId)
   console.log(`Akun staff: ${STAFF.email} / ${STAFF.password}`)
 
   const customers = []
@@ -214,9 +218,9 @@ async function main(): Promise<void> {
     const phone = normalizePhone(c.phone)
     customers.push(
       await prisma.customer.upsert({
-        where: { phone },
+        where: { organizationId_phone: { organizationId, phone } },
         update: {},
-        create: { name: c.name, phone, notes: c.notes },
+        create: { organizationId, name: c.name, phone, notes: c.notes },
       }),
     )
   }
@@ -269,9 +273,10 @@ async function main(): Promise<void> {
     const updatedAt = new Date(Math.max(last.createdAt.getTime(), paidAt?.getTime() ?? 0))
 
     await prisma.$transaction(async (tx) => {
-      const orderNumber = await orderNumbers.next(tx, receivedAt)
+      const orderNumber = await orderNumbers.next(tx, organizationId, receivedAt)
       await tx.order.create({
         data: {
+          organizationId,
           orderNumber,
           customerId: customer.id,
           createdById: creator.id,

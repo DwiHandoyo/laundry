@@ -13,6 +13,7 @@
   "scripts": {
     "build:shared": "npm run build -w @laundry/shared",
     "api:dev": "npm run start:dev -w @laundry/api",
+    "mobile": "npm run start -w @laundry/mobile -- --clear",
     "api:migrate": "npm run prisma:migrate -w @laundry/api",
     "api:seed": "npm run prisma:seed -w @laundry/api",
     "api:seed:demo": "npm run prisma:seed:demo -w @laundry/api",

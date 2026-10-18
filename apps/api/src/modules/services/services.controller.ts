@@ -9,6 +9,7 @@ import {
   type QueryServicesInput,
   type UpdateServiceInput,
 } from '@laundry/shared'
+import { CurrentUser, type AuthUser } from '../../common/decorators/current-user.decorator'
 import { Roles } from '../../common/decorators/roles.decorator'
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe'
 import { ServicesService } from './services.service'
@@ -21,21 +22,27 @@ export class ServicesController {
 
   @Get()
   @ApiOperation({ summary: 'Daftar layanan' })
-  findAll(@Query(new ZodValidationPipe(queryServicesSchema)) query: QueryServicesInput) {
-    return this.servicesService.findAll(query)
+  findAll(
+    @Query(new ZodValidationPipe(queryServicesSchema)) query: QueryServicesInput,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.servicesService.findAll(user.organizationId, query)
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Detail layanan' })
-  findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.servicesService.findOne(id)
+  findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.servicesService.findOne(user.organizationId, id)
   }
 
   @Post()
   @Roles(Role.OWNER)
   @ApiOperation({ summary: 'Tambah layanan (OWNER)' })
-  create(@Body(new ZodValidationPipe(createServiceSchema)) body: CreateServiceInput) {
-    return this.servicesService.create(body)
+  create(
+    @Body(new ZodValidationPipe(createServiceSchema)) body: CreateServiceInput,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.servicesService.create(user.organizationId, body)
   }
 
   @Patch(':id')
@@ -44,7 +51,8 @@ export class ServicesController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(updateServiceSchema)) body: UpdateServiceInput,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.servicesService.update(id, body)
+    return this.servicesService.update(user.organizationId, id, body)
   }
 }

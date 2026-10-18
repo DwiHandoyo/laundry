@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common'
-import { OrderStatus, PaymentStatus, type DailySummaryResponse } from '@laundry/shared'
+import { OrderStatus, type DailySummaryResponse } from '@laundry/shared'
 import { ConfigService } from '@nestjs/config'
 import { zonedDateString, zonedDayRange } from '../../common/utils/date'
 import { PrismaService } from '../../prisma/prisma.service'
@@ -11,7 +11,11 @@ export class ReportsService {
     private readonly config: ConfigService,
   ) {}
 
-  async dailySummary(date?: string): Promise<DailySummaryResponse> {
+  /**
+   * Semua angka dibatasi ke satu organisasi. Query SQL mentah di bawah TIDAK melewati
+   * filter otomatis apa pun — setiap WHERE wajib memuat "organizationId".
+   */
+  async dailySummary(organizationId: string, date?: string): Promise<DailySummaryResponse> {
     const timeZone = this.config.getOrThrow<string>('APP_TIMEZONE')
     const targetDate = date ?? zonedDateString(new Date(), timeZone)
     const { start, end } = zonedDayRange(targetDate, timeZone)
@@ -19,17 +23,26 @@ export class ReportsService {
     const [statusGroups, newOrders, completedOrders, billed, collected, outstanding, topServices] =
       await Promise.all([
         // Foto kondisi SAAT INI — berapa yang menumpuk di rak, tanpa memandang tanggal masuk.
-        this.prisma.order.groupBy({ by: ['status'], _count: { _all: true } }),
+        this.prisma.order.groupBy({
+          by: ['status'],
+          where: { organizationId },
+          _count: { _all: true },
+        }),
 
-        this.prisma.order.count({ where: { receivedAt: { gte: start, lt: end } } }),
+        this.prisma.order.count({
+          where: { organizationId, receivedAt: { gte: start, lt: end } },
+        }),
 
-        this.prisma.order.count({ where: { completedAt: { gte: start, lt: end } } }),
+        this.prisma.order.count({
+          where: { organizationId, completedAt: { gte: start, lt: end } },
+        }),
 
         // SUM di-cast ke BIGINT supaya total tidak meluap batas Int PostgreSQL.
         this.prisma.$queryRaw<Array<{ sum: bigint | null }>>`
           SELECT COALESCE(SUM("total"), 0)::BIGINT AS sum
           FROM "orders"
-          WHERE "receivedAt" >= ${start} AND "receivedAt" < ${end}
+          WHERE "organizationId" = ${organizationId}::uuid
+            AND "receivedAt" >= ${start} AND "receivedAt" < ${end}
             AND "status" <> 'CANCELLED'
         `,
 
@@ -38,7 +51,8 @@ export class ReportsService {
         this.prisma.$queryRaw<Array<{ sum: bigint | null }>>`
           SELECT COALESCE(SUM("paidAmount"), 0)::BIGINT AS sum
           FROM "orders"
-          WHERE "updatedAt" >= ${start} AND "updatedAt" < ${end}
+          WHERE "organizationId" = ${organizationId}::uuid
+            AND "updatedAt" >= ${start} AND "updatedAt" < ${end}
             AND "paidAmount" > 0
             AND "status" <> 'CANCELLED'
         `,
@@ -47,7 +61,8 @@ export class ReportsService {
         this.prisma.$queryRaw<Array<{ sum: bigint | null }>>`
           SELECT COALESCE(SUM("total" - "paidAmount"), 0)::BIGINT AS sum
           FROM "orders"
-          WHERE "status" <> 'CANCELLED' AND "paymentStatus" <> 'PAID'
+          WHERE "organizationId" = ${organizationId}::uuid
+            AND "status" <> 'CANCELLED' AND "paymentStatus" <> 'PAID'
         `,
 
         this.prisma.$queryRaw<
@@ -59,7 +74,8 @@ export class ReportsService {
                  SUM(oi."subtotal")::BIGINT AS revenue
           FROM "order_items" oi
           JOIN "orders" o ON o."id" = oi."orderId"
-          WHERE o."receivedAt" >= ${start} AND o."receivedAt" < ${end}
+          WHERE o."organizationId" = ${organizationId}::uuid
+            AND o."receivedAt" >= ${start} AND o."receivedAt" < ${end}
             AND o."status" <> 'CANCELLED'
           GROUP BY oi."serviceId", oi."serviceName"
           ORDER BY quantity DESC
@@ -73,8 +89,6 @@ export class ReportsService {
     for (const group of statusGroups) {
       ordersByStatus[group.status] = group._count._all
     }
-
-    void PaymentStatus
 
     return {
       date: targetDate,

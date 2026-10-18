@@ -37,6 +37,7 @@ export default function HomeScreen() {
       contentContainerStyle={styles.container}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
     >
+      <Text variant="labelLarge" style={styles.muted}>{user?.organization.name}</Text>
       <Text variant="headlineSmall">{id.home.greeting(user?.name ?? '')}</Text>
       <Text variant="bodyMedium" style={styles.muted}>{id.home.subtitle}</Text>
 

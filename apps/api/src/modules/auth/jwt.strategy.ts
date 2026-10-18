@@ -34,6 +34,12 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     if (!user) throw new AppException('TOKEN_INVALID')
     if (!user.isActive) throw new AppException('ACCOUNT_INACTIVE')
 
-    return { id: user.id, email: user.email, name: user.name, role: user.role }
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      organizationId: user.organizationId,
+    }
   }
 }

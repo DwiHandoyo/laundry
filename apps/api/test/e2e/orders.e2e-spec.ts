@@ -12,6 +12,7 @@ describe('Orders (e2e)', () => {
   let washId: string
   let glueId: string
   let retiredId: string
+  let organizationId: string
 
   const login = async (email: string): Promise<string> => {
     const res = await request(app.getHttpServer())
@@ -35,6 +36,7 @@ describe('Orders (e2e)', () => {
     washId = seeded.wash.id
     glueId = seeded.glue.id
     retiredId = seeded.retired.id
+    organizationId = seeded.organization.id
     ownerToken = await login('owner@test.id')
     staffToken = await login('staff@test.id')
   })
@@ -184,7 +186,7 @@ describe('Orders (e2e)', () => {
   // ── Kasus wajib #8 ────────────────────────────────────────────────────────
   it('20 pembuatan pesanan bersamaan menghasilkan 20 orderNumber yang berbeda', async () => {
     const customer = await prisma.customer.create({
-      data: { name: 'Pelanggan Uji', phone: '+6281200000000' },
+      data: { organizationId, name: 'Pelanggan Uji', phone: '+6281200000000' },
     })
 
     const responses = await Promise.all(

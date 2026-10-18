@@ -18,7 +18,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     }
     await this.$executeRawUnsafe(`
       TRUNCATE TABLE "order_status_history", "order_items", "orders",
-                     "order_sequences", "customers", "services", "users"
+                     "order_sequences", "customers", "services", "users",
+                     "organization_bank_accounts", "organization_logos", "organizations"
       RESTART IDENTITY CASCADE
     `)
   }

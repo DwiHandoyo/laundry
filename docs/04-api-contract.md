@@ -55,13 +55,19 @@ Satu bentuk untuk **semua** error di seluruh API:
 | `ORDER_ALREADY_FINAL` | 422 | Pesanan sudah `COMPLETED` / `CANCELLED` |
 | `PAYMENT_EXCEEDS_TOTAL` | 422 | `paidAmount` akan melebihi `total` |
 | `DISCOUNT_EXCEEDS_SUBTOTAL` | 422 | `discount` lebih besar dari `subtotal` |
+| `USER_EMAIL_TAKEN` | 409 | Email akun sudah terdaftar (unik lintas organisasi) |
+| `USER_PHONE_TAKEN` | 409 | Nomor HP akun sudah dipakai akun lain |
+| `LAST_OWNER` | 422 | Menurunkan atau menonaktifkan pemilik aktif terakhir organisasi |
+| `LOGO_INVALID` | 422 | File logo bukan PNG/JPEG/WebP (dicek dari isi file, bukan Content-Type) |
+| `LOGO_TOO_LARGE` | 413 | Logo lebih dari 512 KB |
+| `PAYLOAD_TOO_LARGE` | 413 | Body request melebihi batas server |
 | `INTERNAL_ERROR` | 500 | Kesalahan tak terduga. `details` tidak pernah membocorkan internal |
 
 ## Otorisasi per endpoint
 
 | Endpoint | `OWNER` | `STAFF` |
 |---|---|---|
-| `POST /auth/login`, `POST /auth/refresh` | publik | publik |
+| `POST /auth/login`, `POST /auth/refresh`, `POST /auth/register` | publik | publik |
 | `GET /auth/me` | ✅ | ✅ |
 | `GET /services` | ✅ | ✅ |
 | `POST /services`, `PATCH /services/:id` | ✅ | ❌ |
@@ -76,6 +82,10 @@ Satu bentuk untuk **semua** error di seluruh API:
 | `PATCH /orders/:id/payment` | ✅ | ✅ |
 | `GET /reports/daily-summary` | ✅ | ❌ |
 | `GET /users`, `POST /users`, `PATCH /users/:id` | ✅ | ❌ |
+| `GET /organization`, `GET /organization/logo` | ✅ | ✅ |
+| `PATCH /organization`, `PUT`/`DELETE /organization/logo`, `/organization/bank-accounts*` | ✅ | ❌ |
+
+**Isolasi organisasi.** Setiap pengguna milik tepat satu organisasi, dan semua endpoint di atas hanya bekerja pada data organisasi pengguna tersebut — `organizationId` tidak pernah dikirim client, melainkan dibaca server dari akun yang login. Data organisasi lain yang diakses lewat ID dijawab `404 RESOURCE_NOT_FOUND` (bukan 403), supaya keberadaannya tidak bocor.
 
 ---
 
@@ -98,7 +108,8 @@ Satu bentuk untuk **semua** error di seluruh API:
     "id": "8f14e45f-ceea-4b1f-a1d9-1c8e4e3d2b7a",
     "name": "Budi Santoso",
     "email": "budi@laundry.id",
-    "role": "STAFF"
+    "role": "STAFF",
+    "organization": { "id": "0b6f2c1e-6a7d-4d0a-9f3e-2b1c4d5e6f70", "name": "Laundry Sepatu Bersih" }
   }
 }
 ```
@@ -106,6 +117,22 @@ Satu bentuk untuk **semua** error di seluruh API:
 Error: `INVALID_CREDENTIALS` (401), `ACCOUNT_INACTIVE` (403).
 
 Email yang tidak terdaftar dan password yang salah menghasilkan respons yang **sama persis** — tidak membocorkan email mana yang terdaftar.
+
+### `POST /auth/register` — publik
+
+Pendaftaran mandiri: membuat **organisasi baru**, akun `OWNER` pertamanya, dan 6 layanan awal dalam satu transaksi.
+
+```json
+{
+  "organizationName": "Laundry Sepatu Bersih",
+  "name": "Rina Kartika",
+  "email": "rina@bersih.id",
+  "phone": "081298765432",
+  "password": "rahasia123"
+}
+```
+
+`phone` opsional. **201** — bentuk sama dengan `POST /auth/login`, sehingga client langsung masuk. Error: `USER_EMAIL_TAKEN` (409), `USER_PHONE_TAKEN` (409), `VALIDATION_FAILED` (400).
 
 ### `POST /auth/refresh` — publik
 
@@ -129,6 +156,51 @@ Email yang tidak terdaftar dan password yang salah menghasilkan respons yang **s
   "isActive": true
 }
 ```
+
+---
+
+## Organisasi
+
+Selalu organisasi milik pengguna yang login — tidak ada parameter `organizationId`.
+
+### `GET /organization`
+
+```json
+{
+  "id": "0b6f2c1e-6a7d-4d0a-9f3e-2b1c4d5e6f70",
+  "name": "Laundry Sepatu Bersih",
+  "address": "Jl. Melati No. 1, Bandung",
+  "phone": "+6281211112222",
+  "logoUpdatedAt": "2026-10-17T03:00:00.000Z",
+  "bankAccounts": [
+    { "id": "a1…", "bankName": "BCA", "accountNumber": "1234567890", "accountHolder": "Laundry Sepatu Bersih" }
+  ]
+}
+```
+
+`logoUpdatedAt` bernilai `null` bila belum ada logo, dan berubah setiap logo diganti — client memakainya untuk membuang cache gambar.
+
+### `PATCH /organization` — `OWNER`
+
+Partial update `name`, `address`, `phone` (dinormalkan ke +62). **200** — objek organisasi.
+
+### Logo
+
+| Endpoint | Peran | Keterangan |
+|---|---|---|
+| `GET /organization/logo` | semua | Byte gambar dengan `Content-Type` aslinya; `404` bila belum ada |
+| `PUT /organization/logo` | `OWNER` | `multipart/form-data`, field `file`. PNG/JPEG/WebP, maks 512 KB. **200** — objek organisasi |
+| `DELETE /organization/logo` | `OWNER` | **200** — objek organisasi |
+
+Jenis gambar ditentukan dari byte awal file, bukan dari `Content-Type` kiriman client. Error: `LOGO_INVALID` (422), `LOGO_TOO_LARGE` (413). Logo disimpan di database (tabel terpisah dari `organizations`) — cukup untuk ukuran sekecil ini dan tidak butuh object storage.
+
+### Rekening bank — `OWNER`
+
+| Endpoint | Body | Response |
+|---|---|---|
+| `POST /organization/bank-accounts` | `{ bankName, accountNumber, accountHolder }` | **201** — rekening |
+| `PATCH /organization/bank-accounts/:id` | sebagian field di atas | **200** — rekening |
+| `DELETE /organization/bank-accounts/:id` | — | **204** |
 
 ---
 

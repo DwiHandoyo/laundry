@@ -7,6 +7,7 @@ import {
   type CreateUserInput,
   type UpdateUserInput,
 } from '@laundry/shared'
+import { CurrentUser, type AuthUser } from '../../common/decorators/current-user.decorator'
 import { Roles } from '../../common/decorators/roles.decorator'
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe'
 import { UsersService } from './users.service'
@@ -19,23 +20,27 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Daftar akun staff (OWNER)' })
-  findAll() {
-    return this.usersService.findAll()
+  @ApiOperation({ summary: 'Daftar akun di organisasi (OWNER)' })
+  findAll(@CurrentUser() user: AuthUser) {
+    return this.usersService.findAll(user.organizationId)
   }
 
   @Post()
-  @ApiOperation({ summary: 'Tambah akun staff (OWNER)' })
-  create(@Body(new ZodValidationPipe(createUserSchema)) body: CreateUserInput) {
-    return this.usersService.create(body)
+  @ApiOperation({ summary: 'Tambah akun di organisasi (OWNER)' })
+  create(
+    @Body(new ZodValidationPipe(createUserSchema)) body: CreateUserInput,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.usersService.create(user.organizationId, body)
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Ubah akun staff (OWNER)' })
+  @ApiOperation({ summary: 'Ubah akun, termasuk menjadikan OWNER (OWNER)' })
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(updateUserSchema)) body: UpdateUserInput,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.usersService.update(id, body)
+    return this.usersService.update(user.organizationId, id, body)
   }
 }
