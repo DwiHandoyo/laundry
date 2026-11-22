@@ -15,7 +15,8 @@
           "photosPermission": "Izinkan akses galeri untuk memilih logo usaha.",
           "cameraPermission": false
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true

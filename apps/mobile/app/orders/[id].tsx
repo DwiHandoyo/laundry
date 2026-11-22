@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
 import { Button, Card, Divider, Snackbar, Text, TextInput } from 'react-native-paper'
-import { useLocalSearchParams } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { PAYMENT_METHOD_VALUES, type OrderStatus, type PaymentMethod } from '@laundry/shared'
 import { ChoiceChips } from '@/components/ChoiceChips'
 import { FormModal } from '@/components/FormModal'
@@ -17,6 +17,7 @@ import { dangerColor } from '@/theme'
 const methodOptions = PAYMENT_METHOD_VALUES.map((value) => ({ value, label: paymentMethodLabel(value) }))
 
 export default function OrderDetailScreen() {
+  const router = useRouter()
   const { id: orderId } = useLocalSearchParams<{ id: string }>()
   const order = useOrder(orderId)
   const updateStatus = useUpdateOrderStatus(orderId)
@@ -90,6 +91,15 @@ export default function OrderDetailScreen() {
             <View style={styles.row}>
               <StatusChip status={data.status} />
               {isOverdue(data.status, data.estimatedDoneAt) && <Text style={styles.danger}>{id.order.overdue}</Text>}
+              <Button
+                mode="contained-tonal"
+                icon="file-document-outline"
+                compact
+                style={styles.invoiceButton}
+                onPress={() => router.push({ pathname: '/invoice/[id]', params: { id: data.id } })}
+              >
+                {id.invoice.open}
+              </Button>
             </View>
 
             <Card>
@@ -225,6 +235,7 @@ const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
   gap: { gap: 8 },
   row: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  invoiceButton: { marginLeft: 'auto' },
   line: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   flex: { flex: 1 },
   muted: { color: '#666' },
