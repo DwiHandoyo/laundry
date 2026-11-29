@@ -8,6 +8,7 @@ import { RolesGuard } from './common/guards/roles.guard'
 import { PrismaModule } from './prisma/prisma.module'
 import { AuthModule } from './modules/auth/auth.module'
 import { CustomersModule } from './modules/customers/customers.module'
+import { ExpensesModule } from './modules/expenses/expenses.module'
 import { HealthModule } from './modules/health/health.module'
 import { OrdersModule } from './modules/orders/orders.module'
 import { OrganizationModule } from './modules/organization/organization.module'
@@ -47,6 +48,7 @@ import { UsersModule } from './modules/users/users.module'
     ServicesModule,
     CustomersModule,
     OrdersModule,
+    ExpensesModule,
     ReportsModule,
     HealthModule,
   ],

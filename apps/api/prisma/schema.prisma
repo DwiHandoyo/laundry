@@ -44,6 +44,17 @@ enum PaymentMethod {
   TRANSFER
 }
 
+enum ExpenseCategory {
+  SUPPLIES
+  SALARY
+  RENT
+  UTILITIES
+  EQUIPMENT
+  TRANSPORT
+  MARKETING
+  OTHER
+}
+
 /// Satu usaha laundry (tenant). Semua data operasional dimiliki tepat satu organisasi.
 model Organization {
   id        String   @id @default(uuid()) @db.Uuid
@@ -60,6 +71,8 @@ model Organization {
   orderSequences OrderSequence[]
   bankAccounts   OrganizationBankAccount[]
   logo           OrganizationLogo?
+  payments       Payment[]
+  expenses       Expense[]
 
   @@map("organizations")
 }
@@ -103,9 +116,11 @@ model User {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  organization  Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  createdOrders Order[]              @relation("OrderCreatedBy")
-  statusChanges OrderStatusHistory[]
+  organization     Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdOrders    Order[]              @relation("OrderCreatedBy")
+  statusChanges    OrderStatusHistory[]
+  receivedPayments Payment[]
+  createdExpenses  Expense[]
 
   @@index([organizationId])
   @@map("users")
@@ -178,6 +193,7 @@ model Order {
   createdBy     User                 @relation("OrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   items         OrderItem[]
   statusHistory OrderStatusHistory[]
+  payments      Payment[]
 
   // Nomor pesanan berurutan per organisasi per hari, jadi unik per organisasi.
   @@unique([organizationId, orderNumber])
@@ -221,6 +237,45 @@ model OrderStatusHistory {
 
   @@index([orderId, createdAt])
   @@map("order_status_history")
+}
+
+/// Riwayat setiap pembayaran. Order.paidAmount tetap disimpan sebagai jumlah berjalan
+/// (selalu = SUM(amount) per pesanan), tabel ini yang menjawab "kapan uangnya diterima".
+model Payment {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  orderId        String        @db.Uuid
+  amount         Int
+  method         PaymentMethod
+  receivedById   String        @db.Uuid
+  paidAt         DateTime      @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  order        Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  receivedBy   User         @relation(fields: [receivedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, paidAt])
+  @@index([orderId])
+  @@map("payments")
+}
+
+model Expense {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  category       ExpenseCategory
+  amount         Int
+  /// Tanggal kalender (WIB) uang dikeluarkan — tanpa jam, jadi tidak ada pergeseran zona waktu.
+  spentOn        DateTime        @db.Date
+  description    String?
+  createdById    String          @db.Uuid
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, spentOn(sort: Desc)])
+  @@map("expenses")
 }
 
 model OrderSequence {

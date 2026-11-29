@@ -30,6 +30,21 @@ export function dayKey(value: string): string {
   )
 }
 
+/** Tanggal hari ini menurut WIB, "YYYY-MM-DD". */
+export const todayKey = (): string => dayKey(new Date().toISOString())
+
+/** Geser tanggal kalender "YYYY-MM-DD" sebanyak n hari. */
+export function shiftDay(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
+}
+
+/** Validasi tanggal kalender "YYYY-MM-DD" yang benar-benar ada. */
+export function isCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  return shiftDay(value, 0) === value
+}
+
 /** Pesanan terlambat: masih aktif dan lewat estimasi selesai. */
 export function isOverdue(status: OrderStatus, estimatedDoneAt: string): boolean {
   if (status === 'COMPLETED' || status === 'CANCELLED') return false

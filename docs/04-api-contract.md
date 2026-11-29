@@ -80,7 +80,10 @@ Satu bentuk untuk **semua** error di seluruh API:
 | `PATCH /orders/:id/status` → `CANCELLED` dari `RECEIVED` | ✅ | ✅ |
 | `PATCH /orders/:id/status` → `CANCELLED` dari `IN_PROGRESS` | ✅ | ❌ |
 | `PATCH /orders/:id/payment` | ✅ | ✅ |
-| `GET /reports/daily-summary` | ✅ | ❌ |
+| `GET /reports/daily-summary`, `GET /reports/profit` | ✅ | ❌ |
+| `GET /expenses` | ✅ semua | ✅ hanya catatan sendiri |
+| `POST /expenses` | ✅ | ✅ |
+| `PATCH /expenses/:id`, `DELETE /expenses/:id` | ✅ | ❌ |
 | `GET /users`, `POST /users`, `PATCH /users/:id` | ✅ | ❌ |
 | `GET /organization`, `GET /organization/logo` | ✅ | ✅ |
 | `PATCH /organization`, `PUT`/`DELETE /organization/logo`, `/organization/bank-accounts*` | ✅ | ❌ |
@@ -562,7 +565,58 @@ Definisi yang perlu tegas supaya angkanya bisa dipercaya:
 
 **Batas hari mengikuti Asia/Jakarta**, bukan UTC. Tanggal `2026-08-22` berarti rentang `2026-08-21T17:00:00Z` sampai `2026-08-22T17:00:00Z`. Kalau ini dilewatkan, pesanan sore hari akan jatuh ke tanggal yang salah pada laporan.
 
-Pada MVP, `revenue.collected` didekati dari `paidAmount` pesanan yang tersentuh hari itu. Angka yang benar-benar tepat butuh tabel `Payment` — dicatat sebagai keterbatasan yang diketahui, dan diperbaiki bersama fitur payment di [roadmap](07-roadmap.md).
+`revenue.collected` dihitung dari tabel `Payment` (riwayat setiap pembayaran) menurut `paidAt`, di luar pesanan `CANCELLED`. Pembayaran yang tercatat sebelum tabel itu ada dimigrasi sebagai satu pembayaran per pesanan pada `updatedAt`-nya.
+
+### `GET /reports/profit` — `OWNER`
+
+Laba bersih **berbasis kas** untuk rentang `from`..`to` (inklusif, `YYYY-MM-DD`, WIB, maksimal 366 hari): uang yang benar-benar diterima dikurangi pengeluaran yang dicatat.
+
+```
+GET /reports/profit?from=2026-11-01&to=2026-11-30
+```
+
+```json
+{
+  "from": "2026-11-01", "to": "2026-11-30",
+  "income": 4250000, "expense": 1830000, "net": 2420000,
+  "marginPercent": 56.9,
+  "incomeByMethod": { "CASH": 1750000, "TRANSFER": 2500000 },
+  "expenseByCategory": [{ "category": "RENT", "amount": 1500000 }, { "category": "SUPPLIES", "amount": 330000 }],
+  "granularity": "day",
+  "series": [{ "period": "2026-11-01", "income": 120000, "expense": 0 }],
+  "previous": { "from": "2026-10-01", "to": "2026-10-31", "income": 3900000, "expense": 1700000, "net": 2200000 }
+}
+```
+
+| Field | Arti |
+|---|---|
+| `income` | Σ `Payment.amount` dengan `paidAt` di rentang, di luar pesanan `CANCELLED` |
+| `expense` | Σ `Expense.amount` dengan `spentOn` di rentang |
+| `marginPercent` | `net ÷ income × 100`, 1 desimal; `null` bila `income = 0` |
+| `series` | Setiap hari (bila rentang ≤ 62 hari) atau setiap bulan `YYYY-MM`, termasuk yang kosong |
+| `previous` | Periode sepanjang rentang tepat sebelum `from`. Satu bulan kalender penuh dibandingkan dengan bulan kalender sebelumnya |
+
+---
+
+## Expenses
+
+Kategori tetap: `SUPPLIES`, `SALARY`, `RENT`, `UTILITIES`, `EQUIPMENT`, `TRANSPORT`, `MARKETING`, `OTHER`.
+
+### `GET /expenses`
+
+Query: `from`, `to` (`YYYY-MM-DD`, inklusif), `category`, `page`, `limit` (maks 100, default 50). Diurutkan `spentOn` terbaru. `STAFF` hanya menerima catatan yang ia buat sendiri. Response berbentuk `Paginated<Expense>` ditambah `totalAmount` — jumlah seluruh hasil filter, bukan hanya halaman ini.
+
+### `POST /expenses`
+
+```json
+{ "category": "SUPPLIES", "amount": 45000, "spentOn": "2026-11-29", "description": "Sabun & sikat" }
+```
+
+`amount` ≥ 1. `spentOn` adalah tanggal uang dikeluarkan dan tidak boleh di masa depan (WIB) → `400 VALIDATION_FAILED`.
+
+### `PATCH /expenses/:id`, `DELETE /expenses/:id` — `OWNER`
+
+Field `PATCH` sama dengan `POST`, semuanya opsional; `description: null` mengosongkan keterangan. `DELETE` menjawab `204`.
 
 ---
 

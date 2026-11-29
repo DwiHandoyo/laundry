@@ -2,12 +2,15 @@ import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
 import { Button, Card, Text } from 'react-native-paper'
 import { Link, useRouter } from 'expo-router'
 import { ORDER_STATUS_VALUES } from '@laundry/shared'
+import { monthOf, monthRange } from '@/components/MonthCalendar'
 import { OrderCard } from '@/components/OrderCard'
 import { QueryState } from '@/components/QueryState'
+import { useProfitReport } from '@/hooks/useExpenses'
 import { useDailySummary, useOrders } from '@/hooks/useOrders'
-import { formatRupiah } from '@/lib/format'
+import { formatRupiah, todayKey } from '@/lib/format'
 import { id, orderStatusLabel } from '@/lib/i18n'
 import { useAuthStore } from '@/store/auth'
+import { dangerColor, successColor } from '@/theme'
 
 function Metric({ label, value }: { label: string; value: string | number }) {
   return (
@@ -23,13 +26,17 @@ export default function HomeScreen() {
   const user = useAuthStore((state) => state.user)
   const isOwner = user?.role === 'OWNER'
   const summary = useDailySummary(isOwner)
+  const profit = useProfitReport(monthRange(monthOf(todayKey())), isOwner)
   const ready = useOrders({ status: 'READY', sort: 'estimatedDoneAt:asc' })
   const readyOrders = (ready.data?.pages[0]?.data ?? []).slice(0, 5)
-  const refreshing = ready.isRefetching || summary.isRefetching
+  const refreshing = ready.isRefetching || summary.isRefetching || profit.isRefetching
 
   const refresh = () => {
     void ready.refetch()
-    if (isOwner) void summary.refetch()
+    if (isOwner) {
+      void summary.refetch()
+      void profit.refetch()
+    }
   }
 
   return (
@@ -42,6 +49,21 @@ export default function HomeScreen() {
       <Text variant="bodyMedium" style={styles.muted}>{id.home.subtitle}</Text>
 
       <Button mode="contained" icon="plus" onPress={() => router.push('/orders/new')}>{id.order.create}</Button>
+      <Button mode="outlined" icon="cash-minus" onPress={() => router.push('/expenses')}>{id.home.addExpense}</Button>
+
+      {isOwner && profit.data && (
+        <Card onPress={() => router.push('/profit')}>
+          <Card.Content style={styles.profitRow}>
+            <View>
+              <Text variant="bodySmall" style={styles.muted}>{id.home.profitThisMonth}</Text>
+              <Text variant="titleLarge" style={{ color: profit.data.net < 0 ? dangerColor : successColor }}>
+                {formatRupiah(profit.data.net)}
+              </Text>
+            </View>
+            <Text style={styles.link}>{id.home.seeProfit} ›</Text>
+          </Card.Content>
+        </Card>
+      )}
 
       {isOwner && (
         <Card>
@@ -111,5 +133,6 @@ const styles = StyleSheet.create({
   metric: { minWidth: 80 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   link: { color: '#1565C0' },
+  profitRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   stateBox: { minHeight: 80 },
 })

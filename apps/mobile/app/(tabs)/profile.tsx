@@ -25,8 +25,12 @@ export default function ProfileScreen() {
       <Button mode="outlined" icon="store-outline" onPress={() => router.push('/organization')}>
         {id.profile.organization}
       </Button>
+      <Button mode="outlined" icon="cash-minus" onPress={() => router.push('/expenses')}>{id.expenses.manage}</Button>
       {user?.role === 'OWNER' && (
-        <Button mode="outlined" icon="account-cog-outline" onPress={() => router.push('/staff')}>{id.staff.manage}</Button>
+        <>
+          <Button mode="outlined" icon="chart-line" onPress={() => router.push('/profit')}>{id.profit.manage}</Button>
+          <Button mode="outlined" icon="account-cog-outline" onPress={() => router.push('/staff')}>{id.staff.manage}</Button>
+        </>
       )}
       <Button mode="contained-tonal" icon="logout" onPress={signOut}>{id.auth.logout}</Button>
     </View>

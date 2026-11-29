@@ -289,6 +289,15 @@ export class OrdersService {
           paidAmount,
           paymentStatus: derivePaymentStatus(paidAmount, existing.total),
           paymentMethod: dto.method,
+          // Riwayat dan jumlah berjalan ditulis dalam transaksi yang sama, jadi tidak bisa selisih.
+          payments: {
+            create: {
+              organizationId: currentUser.organizationId,
+              amount: dto.amount,
+              method: dto.method,
+              receivedById: currentUser.id,
+            },
+          },
         },
       })
 

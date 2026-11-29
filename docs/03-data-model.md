@@ -453,11 +453,15 @@ Nomor dinormalkan sebelum disimpan (buang spasi/tanda hubung, `08…` → `+628�
 
 Menjawab "siapa yang menandai pesanan ini selesai, dan kapan" — pertanyaan yang muncul setiap kali ada sepatu yang tercatat sudah diambil tapi masih ada di rak. Ini juga sumber data untuk timeline di layar Detail Pesanan.
 
-### Pembayaran sebagai kolom, bukan tabel terpisah
+### Pembayaran: jumlah berjalan di `Order`, riwayat di `Payment`
 
-MVP menyimpan `paidAmount`, `paymentStatus`, dan `paymentMethod` langsung di `Order`. Pola pembayaran di outlet sederhana: DP saat menyerahkan sepatu, pelunasan saat mengambil.
+`Order` tetap menyimpan `paidAmount`, `paymentStatus`, dan `paymentMethod` (metode terakhir) supaya daftar dan detail pesanan tidak perlu menjumlah riwayat. Setiap `PATCH /orders/:id/payment` juga menulis satu baris `Payment` (`amount`, `method`, `receivedById`, `paidAt`) **dalam transaksi yang sama**, sehingga `paidAmount = Σ Payment.amount` per pesanan selalu berlaku.
 
-Kalau nanti butuh riwayat pembayaran per transaksi (misalnya setelah integrasi payment gateway), tabel `Payment` ditambahkan dan kolom-kolom ini menjadi nilai turunan. Ini perluasan, bukan pembongkaran.
+`Payment` yang menjawab "kapan uangnya diterima" — dasar `revenue.collected` di rekap harian dan pemasukan di laporan laba bersih. Pembayaran sebelum tabel ini ada dimigrasi sebagai satu baris per pesanan pada `updatedAt` pesanan itu (rincian aslinya memang tidak tersimpan).
+
+### `Expense` — pengeluaran operasional
+
+`category` (enum tetap), `amount` (`Int` rupiah, > 0), `spentOn` (`DATE` — tanggal kalender WIB tanpa jam, jadi tidak ada pergeseran zona waktu), `description` opsional, `createdById`. Staff boleh mencatat; mengubah dan menghapus hanya pemilik. Pengeluaran dihapus permanen (bukan soft delete) karena tidak direferensikan data lain.
 
 ---
 

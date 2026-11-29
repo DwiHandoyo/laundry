@@ -14,7 +14,13 @@ export const shiftMonth = ({ year, month }: YearMonth, delta: number): YearMonth
 /** "2026-10-05" → { year: 2026, month: 10 } */
 export const monthOf = (date: string): YearMonth => ({ year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) })
 
-function monthTitle({ year, month }: YearMonth): string {
+/** Rentang inklusif satu bulan penuh: { from: "2026-11-01", to: "2026-11-30" }. */
+export const monthRange = (ym: YearMonth) => ({
+  from: isoDate(ym.year, ym.month, 1),
+  to: isoDate(ym.year, ym.month, daysInMonth(ym)),
+})
+
+export function monthTitle({ year, month }: YearMonth): string {
   // Tanggal 15 UTC aman dari pergeseran zona waktu ke bulan lain.
   return new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
     new Date(Date.UTC(year, month - 1, 15)),

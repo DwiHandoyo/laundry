@@ -19,3 +19,4 @@ export const statusColors: Record<OrderStatus, { background: string; text: strin
 }
 
 export const dangerColor = '#B71C1C'
+export const successColor = '#1B5E20'

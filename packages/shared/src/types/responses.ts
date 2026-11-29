@@ -1,4 +1,5 @@
 import type {
+  ExpenseCategory,
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
@@ -158,6 +159,47 @@ export interface DailySummaryResponse {
     quantity: number
     revenue: number
   }>
+}
+
+export interface ExpenseResponse {
+  id: string
+  category: ExpenseCategory
+  amount: number
+  /** "YYYY-MM-DD" — tanggal kalender, tanpa jam. */
+  spentOn: string
+  description: string | null
+  createdBy: { id: string; name: string }
+  createdAt: string
+}
+
+/** GET /expenses — `totalAmount` adalah jumlah seluruh hasil filter, bukan hanya halaman ini. */
+export interface ExpenseListResponse extends Paginated<ExpenseResponse> {
+  totalAmount: number
+}
+
+export interface ProfitTotals {
+  /** Uang yang benar-benar diterima (riwayat pembayaran), di luar pesanan yang dibatalkan. */
+  income: number
+  expense: number
+  net: number
+}
+
+/**
+ * GET /reports/profit — laba bersih berbasis kas untuk rentang [from, to] (inklusif, WIB).
+ * `series` per hari bila rentang ≤ 62 hari, selain itu per bulan ("YYYY-MM").
+ */
+export interface ProfitReportResponse extends ProfitTotals {
+  from: string
+  to: string
+  /** Laba bersih ÷ pemasukan × 100, dibulatkan 1 desimal. null bila pemasukan 0. */
+  marginPercent: number | null
+  incomeByMethod: Record<PaymentMethod, number>
+  /** Hanya kategori yang ada pengeluarannya, terbesar lebih dulu. */
+  expenseByCategory: Array<{ category: ExpenseCategory; amount: number }>
+  granularity: 'day' | 'month'
+  series: Array<{ period: string; income: number; expense: number }>
+  /** Periode dengan panjang sama tepat sebelum `from`, untuk perbandingan. */
+  previous: ProfitTotals & { from: string; to: string }
 }
 
 export interface PaginationMeta {

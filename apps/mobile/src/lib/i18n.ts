@@ -1,4 +1,11 @@
-import type { OrderStatus, PaymentMethod, PaymentStatus, ServiceCategory, ServiceUnit } from '@laundry/shared'
+import type {
+  ExpenseCategory,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+  ServiceCategory,
+  ServiceUnit,
+} from '@laundry/shared'
 
 export const id = {
   app: { name: 'Laundry Outlet' },
@@ -59,6 +66,52 @@ export const id = {
     onShelf: 'Kondisi saat ini',
     topServices: 'Layanan terlaris',
     soldCount: (quantity: number) => `${quantity} terjual`,
+    profitThisMonth: 'Laba bersih bulan ini',
+    seeProfit: 'Lihat analisis',
+    addExpense: 'Catat Pengeluaran',
+  },
+  expenses: {
+    title: 'Pengeluaran',
+    manage: 'Pengeluaran',
+    empty: 'Belum ada pengeluaran di bulan ini.',
+    add: 'Catat Pengeluaran',
+    edit: 'Ubah Pengeluaran',
+    amount: 'Nominal (Rp)',
+    category: 'Kategori',
+    date: 'Tanggal (YYYY-MM-DD)',
+    today: 'Hari ini',
+    yesterday: 'Kemarin',
+    description: 'Keterangan',
+    monthTotal: 'Total bulan ini',
+    mineOnly: 'Menampilkan pengeluaran yang Anda catat.',
+    recordedBy: (name: string) => `Dicatat ${name}`,
+    delete: 'Hapus Pengeluaran',
+    confirmDelete: 'Ketuk sekali lagi untuk menghapus',
+    saved: 'Pengeluaran tersimpan.',
+    deleted: 'Pengeluaran dihapus.',
+    invalidDate: 'Tanggal harus berformat YYYY-MM-DD.',
+  },
+  profit: {
+    title: 'Laba Bersih',
+    manage: 'Analisis Laba Bersih',
+    income: 'Uang masuk',
+    expense: 'Pengeluaran',
+    net: 'Laba bersih',
+    loss: 'Rugi',
+    margin: 'Margin',
+    marginNone: '—',
+    vsPrevious: (label: string) => `dibanding ${label}`,
+    previousMonth: 'bulan lalu',
+    up: (value: string) => `▲ ${value}`,
+    down: (value: string) => `▼ ${value}`,
+    same: 'sama',
+    daily: 'Harian',
+    legendIncome: 'Masuk',
+    legendExpense: 'Keluar',
+    byCategory: 'Pengeluaran per kategori',
+    noExpenses: 'Belum ada pengeluaran di periode ini.',
+    byMethod: 'Uang masuk per metode',
+    basisNote: 'Dihitung dari pembayaran yang benar-benar diterima dan pengeluaran yang dicatat, menurut tanggal WIB. Pesanan yang dibatalkan tidak dihitung.',
   },
   order: {
     create: 'Buat Pesanan',
@@ -260,7 +313,20 @@ const unitLabels: Record<ServiceUnit, string> = {
   KG: 'Kg',
 }
 
-export const orderStatusLabel = (status: OrderStatus): string => statusLabels[status] ?? status
+const expenseCategoryLabels: Record<ExpenseCategory, string> = {
+  SUPPLIES: 'Bahan & Sabun',
+  SALARY: 'Gaji',
+  RENT: 'Sewa',
+  UTILITIES: 'Listrik & Air',
+  EQUIPMENT: 'Peralatan',
+  TRANSPORT: 'Transport',
+  MARKETING: 'Promosi',
+  OTHER: 'Lainnya',
+}
+
+export const expenseCategoryLabel = (category: ExpenseCategory): string =>
+  expenseCategoryLabels[category] ?? category
+export const orderStatusLabel =(status: OrderStatus): string => statusLabels[status] ?? status
 export const orderStatusAction = (status: OrderStatus): string => statusActions[status] ?? status
 export const paymentStatusLabel = (status: PaymentStatus): string => paymentStatusLabels[status] ?? status
 export const paymentMethodLabel = (method: PaymentMethod): string => paymentMethodLabels[method] ?? method

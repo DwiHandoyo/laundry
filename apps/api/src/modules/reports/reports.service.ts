@@ -1,8 +1,32 @@
 import { Injectable } from '@nestjs/common'
-import { OrderStatus, type DailySummaryResponse } from '@laundry/shared'
+import {
+  OrderStatus,
+  PAYMENT_METHOD_VALUES,
+  type DailySummaryResponse,
+  type ExpenseCategory,
+  type PaymentMethod,
+  type ProfitReportResponse,
+  type ProfitTotals,
+} from '@laundry/shared'
 import { ConfigService } from '@nestjs/config'
 import { zonedDateString, zonedDayRange } from '../../common/utils/date'
 import { PrismaService } from '../../prisma/prisma.service'
+import { granularityFor, marginPercent, periodBuckets, previousPeriod } from './profit-periods'
+
+type Granularity = 'day' | 'month'
+
+interface ProfitRows {
+  income: Array<{ period: string; method: PaymentMethod; amount: bigint }>
+  expense: Array<{ period: string; category: ExpenseCategory; amount: bigint }>
+}
+
+const sumAmounts = (rows: Array<{ amount: bigint }>) => rows.reduce((sum, r) => sum + Number(r.amount), 0)
+
+function totalsOf(rows: ProfitRows): ProfitTotals {
+  const income = sumAmounts(rows.income)
+  const expense = sumAmounts(rows.expense)
+  return { income, expense, net: income - expense }
+}
 
 @Injectable()
 export class ReportsService {
@@ -46,15 +70,14 @@ export class ReportsService {
             AND "status" <> 'CANCELLED'
         `,
 
-        // Pendekatan: pesanan yang tersentuh hari itu dan sudah ada pembayarannya.
-        // Angka yang benar-benar tepat butuh tabel Payment (lihat docs/07-roadmap.md).
+        // Uang yang benar-benar diterima hari itu, dari riwayat pembayaran.
         this.prisma.$queryRaw<Array<{ sum: bigint | null }>>`
-          SELECT COALESCE(SUM("paidAmount"), 0)::BIGINT AS sum
-          FROM "orders"
-          WHERE "organizationId" = ${organizationId}::uuid
-            AND "updatedAt" >= ${start} AND "updatedAt" < ${end}
-            AND "paidAmount" > 0
-            AND "status" <> 'CANCELLED'
+          SELECT COALESCE(SUM(p."amount"), 0)::BIGINT AS sum
+          FROM "payments" p
+          JOIN "orders" o ON o."id" = p."orderId"
+          WHERE p."organizationId" = ${organizationId}::uuid
+            AND p."paidAt" >= ${start} AND p."paidAt" < ${end}
+            AND o."status" <> 'CANCELLED'
         `,
 
         // Lintas tanggal: semua pesanan aktif yang belum lunas.
@@ -107,5 +130,100 @@ export class ReportsService {
         revenue: Number(t.revenue),
       })),
     }
+  }
+
+  /**
+   * Laba bersih berbasis kas: uang masuk (riwayat pembayaran) dikurangi pengeluaran,
+   * keduanya menurut tanggal kalender WIB. Pembayaran untuk pesanan yang kemudian
+   * dibatalkan tidak dihitung, sama seperti rekap harian.
+   */
+  async profit(organizationId: string, from: string, to: string): Promise<ProfitReportResponse> {
+    const granularity = granularityFor(from, to)
+    const previous = previousPeriod(from, to)
+
+    const [current, prior] = await Promise.all([
+      this.profitRows(organizationId, from, to, granularity),
+      this.profitRows(organizationId, previous.from, previous.to, granularity),
+    ])
+
+    const totals = totalsOf(current)
+
+    const incomeByMethod = Object.fromEntries(PAYMENT_METHOD_VALUES.map((m) => [m, 0])) as Record<
+      PaymentMethod,
+      number
+    >
+    for (const row of current.income) incomeByMethod[row.method] += Number(row.amount)
+
+    const byCategory = new Map<ExpenseCategory, number>()
+    for (const row of current.expense) {
+      byCategory.set(row.category, (byCategory.get(row.category) ?? 0) + Number(row.amount))
+    }
+
+    const incomeByPeriod = new Map<string, number>()
+    for (const row of current.income) {
+      incomeByPeriod.set(row.period, (incomeByPeriod.get(row.period) ?? 0) + Number(row.amount))
+    }
+    const expenseByPeriod = new Map<string, number>()
+    for (const row of current.expense) {
+      expenseByPeriod.set(row.period, (expenseByPeriod.get(row.period) ?? 0) + Number(row.amount))
+    }
+
+    return {
+      from,
+      to,
+      ...totals,
+      marginPercent: marginPercent(totals.net, totals.income),
+      incomeByMethod,
+      expenseByCategory: [...byCategory.entries()]
+        .map(([category, amount]) => ({ category, amount }))
+        .sort((a, b) => b.amount - a.amount),
+      granularity,
+      series: periodBuckets(from, to, granularity).map((period) => ({
+        period,
+        income: incomeByPeriod.get(period) ?? 0,
+        expense: expenseByPeriod.get(period) ?? 0,
+      })),
+      previous: { ...previous, ...totalsOf(prior) },
+    }
+  }
+
+  /** Setiap WHERE wajib memuat organizationId — query mentah tidak punya filter otomatis. */
+  private async profitRows(
+    organizationId: string,
+    from: string,
+    to: string,
+    granularity: Granularity,
+  ): Promise<ProfitRows> {
+    const timeZone = this.config.getOrThrow<string>('APP_TIMEZONE')
+    const start = zonedDayRange(from, timeZone).start
+    const end = zonedDayRange(to, timeZone).end
+    const pattern = granularity === 'day' ? 'YYYY-MM-DD' : 'YYYY-MM'
+
+    const [income, expense] = await Promise.all([
+      // paidAt disimpan sebagai timestamp UTC tanpa zona; ubah ke jam dinding WIB sebelum
+      // diambil tanggalnya, supaya pembayaran jam 23.30 WIB tidak jatuh ke hari berikutnya.
+      this.prisma.$queryRaw<ProfitRows['income']>`
+        SELECT to_char((p."paidAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone}, ${pattern}) AS period,
+               p."method"                     AS method,
+               SUM(p."amount")::BIGINT        AS amount
+        FROM "payments" p
+        JOIN "orders" o ON o."id" = p."orderId"
+        WHERE p."organizationId" = ${organizationId}::uuid
+          AND p."paidAt" >= ${start} AND p."paidAt" < ${end}
+          AND o."status" <> 'CANCELLED'
+        GROUP BY 1, 2
+      `,
+      this.prisma.$queryRaw<ProfitRows['expense']>`
+        SELECT to_char(e."spentOn", ${pattern}) AS period,
+               e."category"                   AS category,
+               SUM(e."amount")::BIGINT        AS amount
+        FROM "expenses" e
+        WHERE e."organizationId" = ${organizationId}::uuid
+          AND e."spentOn" >= ${from}::date AND e."spentOn" <= ${to}::date
+        GROUP BY 1, 2
+      `,
+    ])
+
+    return { income, expense }
   }
 }
