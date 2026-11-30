@@ -2,7 +2,11 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "rootDir": "src",
-    "outDir": "dist"
+    "outDir": "dist",
+    // Di dalam dist: nest-cli menghapus dist (deleteOutDir) setiap build, jadi cache
+    // incremental harus ikut terhapus — kalau tidak, tsc mengira semua sudah dibuild
+    // dan tidak menghasilkan file apa pun (dist/main tidak ditemukan).
+    "tsBuildInfoFile": "dist/tsconfig.build.tsbuildinfo"
   },
   "include": ["src/**/*"],
   "exclude": ["node_modules", "dist", "test", "prisma", "**/*.spec.ts", "**/*.e2e-spec.ts"]

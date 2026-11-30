@@ -77,7 +77,10 @@ export async function request<T>(
   retry = true,
   kind: BodyKind = 'json',
 ): Promise<T> {
-  const { response, body } = await rawRequest<T>(path, init, kind).catch(() => {
+  const { response, body } = await rawRequest<T>(path, init, kind).catch((cause: unknown) => {
+    // Pesan untuk pengguna sengaja umum, tapi error aslinya bisa saja bukan soal jaringan
+    // (mis. body FormData yang tidak didukung) — tampilkan di log Metro saat pengembangan.
+    if (__DEV__) console.warn(`[api] ${init.method ?? 'GET'} ${path} gagal sebelum mendapat respons:`, cause)
     throw new ApiError('Tidak dapat terhubung ke server. Periksa koneksi internet.', 0)
   })
   const error = body as ErrorBody | null

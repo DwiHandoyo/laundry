@@ -126,7 +126,7 @@ export default function ExpensesScreen() {
               onPress={isOwner ? () => openForm(item) : undefined}
             />
           )}
-          refreshControl={<RefreshControl refreshing={expenses.isRefetching} onRefresh={() => expenses.refetch()} />}
+          refreshControl={<RefreshControl refreshing={expenses.isRefetching} onRefresh={() => void expenses.refetch()} />}
         />
       </QueryState>
 

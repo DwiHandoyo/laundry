@@ -3,6 +3,7 @@ import { Image, Platform, RefreshControl, ScrollView, StyleSheet, View } from 'r
 import { Button, Card, IconButton, List, Snackbar, Text, TextInput } from 'react-native-paper'
 import * as ImagePicker from 'expo-image-picker'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
+import { File } from 'expo-file-system'
 import type { BankAccountResponse } from '@laundry/shared'
 import { FormModal } from '@/components/FormModal'
 import { QueryState } from '@/components/QueryState'
@@ -46,8 +47,10 @@ async function pickLogo(): Promise<FormData | 'denied' | null> {
     // Di web, uri berupa blob/data URL — kirim sebagai Blob sungguhan.
     form.append('file', await (await fetch(image.uri)).blob(), 'logo.jpg')
   } else {
-    // React Native mengirim file dari uri lokal lewat objek { uri, name, type }.
-    form.append('file', { uri: image.uri, name: 'logo.jpg', type: 'image/jpeg' } as unknown as Blob)
+    // Sejak SDK 58, fetch global adalah expo/fetch, yang TIDAK mendukung objek RN lama
+    // { uri, name, type } (gagal sebelum request terkirim). File dari expo-file-system
+    // mengimplementasikan Blob (bytes()/type/name), jadi dikirim sebagai file sungguhan.
+    form.append('file', new File(image.uri) as unknown as Blob, 'logo.jpg')
   }
   return form
 }
@@ -168,7 +171,7 @@ export default function OrganizationScreen() {
         {data && (
           <ScrollView
             contentContainerStyle={styles.container}
-            refreshControl={<RefreshControl refreshing={organization.isRefetching} onRefresh={() => organization.refetch()} />}
+            refreshControl={<RefreshControl refreshing={organization.isRefetching} onRefresh={() => void organization.refetch()} />}
           >
             {!isOwner && <Text style={styles.muted}>{id.organization.ownerOnly}</Text>}
 

@@ -117,7 +117,7 @@ export default function StaffScreen() {
               )}
             />
           )}
-          refreshControl={<RefreshControl refreshing={users.isRefetching} onRefresh={() => users.refetch()} />}
+          refreshControl={<RefreshControl refreshing={users.isRefetching} onRefresh={() => void users.refetch()} />}
         />
       </QueryState>
       <FAB icon="plus" style={styles.fab} onPress={openForm} />

@@ -50,7 +50,7 @@ export default function CustomerDetailScreen() {
         {data && (
           <ScrollView
             contentContainerStyle={styles.container}
-            refreshControl={<RefreshControl refreshing={customer.isRefetching} onRefresh={() => customer.refetch()} />}
+            refreshControl={<RefreshControl refreshing={customer.isRefetching} onRefresh={() => void customer.refetch()} />}
           >
             <Card>
               <Card.Content style={styles.gap}>

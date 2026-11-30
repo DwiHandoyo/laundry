@@ -137,13 +137,13 @@ export default function OrdersScreen() {
             )}
             stickySectionHeadersEnabled
             refreshControl={
-              <RefreshControl refreshing={orders.isRefetching && !orders.isFetchingNextPage} onRefresh={() => orders.refetch()} />
+              <RefreshControl refreshing={orders.isRefetching && !orders.isFetchingNextPage} onRefresh={() => void orders.refetch()} />
             }
             onEndReached={() => {
               if (orders.hasNextPage && !orders.isFetchingNextPage) void orders.fetchNextPage()
             }}
             onEndReachedThreshold={0.4}
-            ListFooterComponent={orders.isFetchingNextPage ? <ActivityIndicator style={styles.footer} /> : null}
+            ListFooterComponent={orders.isFetchingNextPage ? <ActivityIndicator style={styles.footer} /> : undefined}
           />
         </QueryState>
       ) : (
@@ -177,7 +177,7 @@ export default function OrdersScreen() {
             if (dayOrders.hasNextPage && !dayOrders.isFetchingNextPage) void dayOrders.fetchNextPage()
           }}
           onEndReachedThreshold={0.4}
-          ListFooterComponent={dayOrders.isFetchingNextPage ? <ActivityIndicator style={styles.footer} /> : null}
+          ListFooterComponent={dayOrders.isFetchingNextPage ? <ActivityIndicator style={styles.footer} /> : undefined}
         />
       )}
       <FAB icon="plus" style={styles.fab} onPress={() => router.push('/orders/new')} />

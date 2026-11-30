@@ -100,7 +100,7 @@ export default function ServicesScreen() {
               onPress={() => openForm(item)}
             />
           )}
-          refreshControl={<RefreshControl refreshing={services.isRefetching} onRefresh={() => services.refetch()} />}
+          refreshControl={<RefreshControl refreshing={services.isRefetching} onRefresh={() => void services.refetch()} />}
         />
       </QueryState>
       <FAB icon="plus" style={styles.fab} onPress={() => openForm(null)} />

@@ -73,13 +73,13 @@ export default function CustomersScreen() {
             />
           )}
           refreshControl={
-            <RefreshControl refreshing={customers.isRefetching && !customers.isFetchingNextPage} onRefresh={() => customers.refetch()} />
+            <RefreshControl refreshing={customers.isRefetching && !customers.isFetchingNextPage} onRefresh={() => void customers.refetch()} />
           }
           onEndReached={() => {
             if (customers.hasNextPage && !customers.isFetchingNextPage) void customers.fetchNextPage()
           }}
           onEndReachedThreshold={0.4}
-          ListFooterComponent={customers.isFetchingNextPage ? <ActivityIndicator style={styles.footer} /> : null}
+          ListFooterComponent={customers.isFetchingNextPage ? <ActivityIndicator style={styles.footer} /> : undefined}
         />
       </QueryState>
       <FAB icon="plus" style={styles.fab} onPress={openForm} />
