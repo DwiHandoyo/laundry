@@ -16,6 +16,7 @@ export const ERROR_CATALOG = {
   SERVICE_CODE_TAKEN: { status: 409, message: 'Kode layanan sudah dipakai.' },
   USER_EMAIL_TAKEN: { status: 409, message: 'Email sudah terdaftar.' },
   USER_PHONE_TAKEN: { status: 409, message: 'Nomor HP sudah dipakai akun lain.' },
+  LABOR_RATE_TAKEN: { status: 409, message: 'Nominal biaya karyawan itu sudah ada di daftar.' },
   SERVICE_INACTIVE: {
     status: 422,
     message: 'Ada layanan yang sudah tidak aktif dalam pesanan ini.',

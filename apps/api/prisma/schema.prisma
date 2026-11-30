@@ -73,6 +73,7 @@ model Organization {
   logo           OrganizationLogo?
   payments       Payment[]
   expenses       Expense[]
+  laborRates     LaborRate[]
 
   @@map("organizations")
 }
@@ -121,6 +122,7 @@ model User {
   statusChanges    OrderStatusHistory[]
   receivedPayments Payment[]
   createdExpenses  Expense[]
+  workedItems      OrderItem[]          @relation("OrderItemWorker")
 
   @@index([organizationId])
   @@map("users")
@@ -213,10 +215,14 @@ model OrderItem {
   quantity    Int
   subtotal    Int
   notes       String?
+  /// Biaya karyawan per satuan (snapshot nominal, bukan FK ke LaborRate) — diisi pemilik.
+  laborCost   Int?
+  workerId    String?     @db.Uuid
   createdAt   DateTime    @default(now())
 
   order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   service Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  worker  User?   @relation("OrderItemWorker", fields: [workerId], references: [id], onDelete: Restrict)
 
   @@index([orderId])
   @@index([serviceId])
@@ -276,6 +282,19 @@ model Expense {
 
   @@index([organizationId, spentOn(sort: Desc)])
   @@map("expenses")
+}
+
+/// Pilihan dropdown biaya karyawan per sepatu. Menghapus pilihan tidak mengubah item lama.
+model LaborRate {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  amount         Int
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, amount])
+  @@map("labor_rates")
 }
 
 model OrderSequence {

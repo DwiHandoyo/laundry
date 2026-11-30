@@ -14,6 +14,7 @@ import {
 import { AppException } from '../../common/exceptions/app.exception'
 import { normalizePhone } from '../../common/utils/phone'
 import { PrismaService } from '../../prisma/prisma.service'
+import { DEFAULT_LABOR_RATES } from '../labor/default-labor-rates'
 import { DEFAULT_SERVICES } from '../services/default-services'
 import type { JwtPayload } from './jwt.strategy'
 
@@ -77,6 +78,9 @@ export class AuthService {
       const organization = await tx.organization.create({ data: { name: input.organizationName } })
       await tx.service.createMany({
         data: DEFAULT_SERVICES.map((service) => ({ ...service, organizationId: organization.id })),
+      })
+      await tx.laborRate.createMany({
+        data: DEFAULT_LABOR_RATES.map((amount) => ({ amount, organizationId: organization.id })),
       })
       return tx.user.create({
         data: {

@@ -71,7 +71,12 @@ export function useCreateOrder() {
 export function useUpdateOrderStatus(orderId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (input: { status: OrderStatus; note?: string }) =>
+    mutationFn: (input: {
+      status: OrderStatus
+      note?: string
+      /** Hanya OWNER — ganti karyawan per item bersamaan dengan perubahan status. */
+      itemWorkers?: Array<{ itemId: string; workerId: string | null }>
+    }) =>
       api.patch<OrderResponse>(`/orders/${orderId}/status`, input),
     onSuccess: (order) => {
       queryClient.setQueryData(['orders', 'detail', orderId], order)

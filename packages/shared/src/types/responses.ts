@@ -82,6 +82,15 @@ export interface OrderItemResponse {
   quantity: number
   subtotal: number
   notes: string | null
+  /** Hanya dikirim ke OWNER. Biaya karyawan per satuan; total = laborCost × quantity. */
+  laborCost?: number | null
+  worker?: { id: string; name: string } | null
+}
+
+/** Pilihan dropdown biaya karyawan per sepatu, diatur pemilik. */
+export interface LaborRateResponse {
+  id: string
+  amount: number
 }
 
 export interface OrderStatusHistoryResponse {
@@ -180,7 +189,11 @@ export interface ExpenseListResponse extends Paginated<ExpenseResponse> {
 export interface ProfitTotals {
   /** Uang yang benar-benar diterima (riwayat pembayaran), di luar pesanan yang dibatalkan. */
   income: number
+  /** Pengeluaran operasional yang dicatat (tabel Expense). */
   expense: number
+  /** Biaya karyawan per sepatu dari pesanan yang SELESAI di periode ini. */
+  labor: number
+  /** income − expense − labor */
   net: number
 }
 
@@ -196,10 +209,47 @@ export interface ProfitReportResponse extends ProfitTotals {
   incomeByMethod: Record<PaymentMethod, number>
   /** Hanya kategori yang ada pengeluarannya, terbesar lebih dulu. */
   expenseByCategory: Array<{ category: ExpenseCategory; amount: number }>
+  /** Rekap upah per karyawan (worker null = biaya terisi tanpa nama karyawan), terbesar lebih dulu. */
+  laborByWorker: Array<{ worker: { id: string; name: string } | null; pairs: number; amount: number }>
+  /** Item dari pesanan selesai di periode ini yang biaya karyawannya belum diisi. */
+  laborMissingItems: number
   granularity: 'day' | 'month'
-  series: Array<{ period: string; income: number; expense: number }>
+  series: Array<{ period: string; income: number; expense: number; labor: number }>
   /** Periode dengan panjang sama tepat sebelum `from`, untuk perbandingan. */
   previous: ProfitTotals & { from: string; to: string }
+}
+
+/**
+ * Satu baris buku kas. Sumbernya:
+ * - PAYMENT: pembayaran pesanan (masuk), tanggal = paidAt
+ * - EXPENSE: pengeluaran yang dicatat (keluar), tanggal = spentOn
+ * - LABOR: upah karyawan item pesanan yang selesai (keluar), tanggal = completedAt
+ */
+export interface CashbookEntry {
+  id: string
+  /** "YYYY-MM-DD" menurut WIB. */
+  date: string
+  direction: 'IN' | 'OUT'
+  source: 'PAYMENT' | 'EXPENSE' | 'LABOR'
+  /** Diisi untuk EXPENSE. */
+  category: ExpenseCategory | null
+  /** Diisi untuk PAYMENT. */
+  method: PaymentMethod | null
+  description: string
+  order: { id: string; orderNumber: string } | null
+  /** Penerima pembayaran / pencatat pengeluaran / karyawan yang dibayar upahnya. */
+  person: string | null
+  amount: number
+}
+
+/** GET /reports/cashbook — urut tanggal naik. Excel: GET /reports/cashbook.xlsx dengan query yang sama. */
+export interface CashbookResponse {
+  from: string
+  to: string
+  totalIn: number
+  totalOut: number
+  net: number
+  entries: CashbookEntry[]
 }
 
 export interface PaginationMeta {

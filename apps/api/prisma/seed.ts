@@ -1,5 +1,6 @@
 import { PrismaClient, Role } from '@prisma/client'
 import * as argon2 from 'argon2'
+import { DEFAULT_LABOR_RATES } from '../src/modules/labor/default-labor-rates'
 import { DEFAULT_SERVICES } from '../src/modules/services/default-services'
 
 const prisma = new PrismaClient()
@@ -30,6 +31,12 @@ async function main(): Promise<void> {
     })
   }
   console.log(`Layanan: ${DEFAULT_SERVICES.length} baris siap.`)
+
+  await prisma.laborRate.createMany({
+    data: DEFAULT_LABOR_RATES.map((amount) => ({ amount, organizationId: organization.id })),
+    skipDuplicates: true,
+  })
+  console.log(`Pilihan biaya karyawan: ${DEFAULT_LABOR_RATES.join(', ')}.`)
 
   // Kredensial owner berasal dari environment variable, tidak ditulis di dalam kode.
   if (!email || !password) {

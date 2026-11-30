@@ -1,12 +1,15 @@
 import { Prisma } from '@prisma/client'
-import type { Role } from '@laundry/shared'
+import { Role } from '@laundry/shared'
 import type { OrderResponse, OrderSummaryResponse } from '@laundry/shared'
 import { allowedTransitions } from './order-status.rules'
 
 export const ORDER_FULL_INCLUDE = {
   customer: { select: { id: true, name: true, phone: true } },
   createdBy: { select: { id: true, name: true } },
-  items: { orderBy: { createdAt: 'asc' } },
+  items: {
+    orderBy: { createdAt: 'asc' },
+    include: { worker: { select: { id: true, name: true } } },
+  },
   statusHistory: {
     orderBy: { createdAt: 'desc' },
     include: { changedBy: { select: { id: true, name: true } } },
@@ -22,6 +25,8 @@ type OrderFull = Prisma.OrderGetPayload<{ include: typeof ORDER_FULL_INCLUDE }>
 type OrderSummary = Prisma.OrderGetPayload<{ include: typeof ORDER_SUMMARY_INCLUDE }>
 
 export function toOrderResponse(order: OrderFull, role?: Role): OrderResponse {
+  // Biaya karyawan rahasia pemilik: field-nya tidak dikirim sama sekali ke staff.
+  const showLabor = role === Role.OWNER
   return {
     id: order.id,
     orderNumber: order.orderNumber,
@@ -38,6 +43,7 @@ export function toOrderResponse(order: OrderFull, role?: Role): OrderResponse {
       quantity: item.quantity,
       subtotal: item.subtotal,
       notes: item.notes,
+      ...(showLabor ? { laborCost: item.laborCost, worker: item.worker } : {}),
     })),
     subtotal: order.subtotal,
     discount: order.discount,

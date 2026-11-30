@@ -459,6 +459,10 @@ Menjawab "siapa yang menandai pesanan ini selesai, dan kapan" — pertanyaan yan
 
 `Payment` yang menjawab "kapan uangnya diterima" — dasar `revenue.collected` di rekap harian dan pemasukan di laporan laba bersih. Pembayaran sebelum tabel ini ada dimigrasi sebagai satu baris per pesanan pada `updatedAt` pesanan itu (rincian aslinya memang tidak tersimpan).
 
+### Biaya karyawan: snapshot di `OrderItem`, pilihan di `LaborRate`
+
+`OrderItem.laborCost` (`Int?`, per satuan) dan `OrderItem.workerId` (FK `User`, nullable) diisi pemilik. `LaborRate` hanya daftar pilihan dropdown per organisasi (unik per nominal). Item menyimpan nominal, bukan FK ke `LaborRate`, dengan alasan yang sama seperti snapshot harga: menghapus atau menambah pilihan tidak boleh mengubah upah pesanan lama. Upah diakui di laporan laba pada `completedAt`.
+
 ### `Expense` — pengeluaran operasional
 
 `category` (enum tetap), `amount` (`Int` rupiah, > 0), `spentOn` (`DATE` — tanggal kalender WIB tanpa jam, jadi tidak ada pergeseran zona waktu), `description` opsional, `createdById`. Staff boleh mencatat; mengubah dan menghapus hanya pemilik. Pengeluaran dihapus permanen (bukan soft delete) karena tidak direferensikan data lain.

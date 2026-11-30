@@ -2,10 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { CreateUserInput, UpdateUserInput, UserResponse } from '@laundry/shared'
 import { api } from '@/lib/api'
 
-export function useUsers() {
+/** Hanya OWNER yang boleh memanggil /users; staff memakai enabled=false. */
+export function useUsers(enabled = true) {
   return useQuery({
     queryKey: ['users'],
     queryFn: () => api.get<{ data: UserResponse[] }>('/users'),
+    enabled,
   })
 }
 

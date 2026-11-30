@@ -18,6 +18,14 @@ type Granularity = 'day' | 'month'
 interface ProfitRows {
   income: Array<{ period: string; method: PaymentMethod; amount: bigint }>
   expense: Array<{ period: string; category: ExpenseCategory; amount: bigint }>
+  labor: Array<{
+    period: string
+    workerId: string | null
+    workerName: string | null
+    pairs: bigint
+    amount: bigint
+    missing: bigint
+  }>
 }
 
 const sumAmounts = (rows: Array<{ amount: bigint }>) => rows.reduce((sum, r) => sum + Number(r.amount), 0)
@@ -25,7 +33,12 @@ const sumAmounts = (rows: Array<{ amount: bigint }>) => rows.reduce((sum, r) => 
 function totalsOf(rows: ProfitRows): ProfitTotals {
   const income = sumAmounts(rows.income)
   const expense = sumAmounts(rows.expense)
-  return { income, expense, net: income - expense }
+  const labor = sumAmounts(rows.labor)
+  return { income, expense, labor, net: income - expense - labor }
+}
+
+function addTo(map: Map<string, number>, key: string, value: number) {
+  map.set(key, (map.get(key) ?? 0) + value)
 }
 
 @Injectable()
@@ -160,12 +173,27 @@ export class ReportsService {
     }
 
     const incomeByPeriod = new Map<string, number>()
-    for (const row of current.income) {
-      incomeByPeriod.set(row.period, (incomeByPeriod.get(row.period) ?? 0) + Number(row.amount))
-    }
+    for (const row of current.income) addTo(incomeByPeriod, row.period, Number(row.amount))
     const expenseByPeriod = new Map<string, number>()
-    for (const row of current.expense) {
-      expenseByPeriod.set(row.period, (expenseByPeriod.get(row.period) ?? 0) + Number(row.amount))
+    for (const row of current.expense) addTo(expenseByPeriod, row.period, Number(row.amount))
+    const laborByPeriod = new Map<string, number>()
+    for (const row of current.labor) addTo(laborByPeriod, row.period, Number(row.amount))
+
+    // Rekap per karyawan lintas periode. Baris tanpa biaya (missing) hanya dihitung sebagai peringatan.
+    const workers = new Map<string, { worker: { id: string; name: string } | null; pairs: number; amount: number }>()
+    let laborMissingItems = 0
+    for (const row of current.labor) {
+      laborMissingItems += Number(row.missing)
+      if (Number(row.pairs) === 0) continue
+      const key = row.workerId ?? '-'
+      const entry = workers.get(key) ?? {
+        worker: row.workerId ? { id: row.workerId, name: row.workerName ?? '' } : null,
+        pairs: 0,
+        amount: 0,
+      }
+      entry.pairs += Number(row.pairs)
+      entry.amount += Number(row.amount)
+      workers.set(key, entry)
     }
 
     return {
@@ -177,11 +205,14 @@ export class ReportsService {
       expenseByCategory: [...byCategory.entries()]
         .map(([category, amount]) => ({ category, amount }))
         .sort((a, b) => b.amount - a.amount),
+      laborByWorker: [...workers.values()].sort((a, b) => b.amount - a.amount),
+      laborMissingItems,
       granularity,
       series: periodBuckets(from, to, granularity).map((period) => ({
         period,
         income: incomeByPeriod.get(period) ?? 0,
         expense: expenseByPeriod.get(period) ?? 0,
+        labor: laborByPeriod.get(period) ?? 0,
       })),
       previous: { ...previous, ...totalsOf(prior) },
     }
@@ -199,7 +230,7 @@ export class ReportsService {
     const end = zonedDayRange(to, timeZone).end
     const pattern = granularity === 'day' ? 'YYYY-MM-DD' : 'YYYY-MM'
 
-    const [income, expense] = await Promise.all([
+    const [income, expense, labor] = await Promise.all([
       // paidAt disimpan sebagai timestamp UTC tanpa zona; ubah ke jam dinding WIB sebelum
       // diambil tanggalnya, supaya pembayaran jam 23.30 WIB tidak jatuh ke hari berikutnya.
       this.prisma.$queryRaw<ProfitRows['income']>`
@@ -222,8 +253,25 @@ export class ReportsService {
           AND e."spentOn" >= ${from}::date AND e."spentOn" <= ${to}::date
         GROUP BY 1, 2
       `,
+      // Biaya karyawan = laborCost × quantity, diakui pada tanggal pesanan SELESAI (WIB).
+      // Pesanan batal tidak pernah COMPLETED, jadi otomatis tidak terhitung.
+      this.prisma.$queryRaw<ProfitRows['labor']>`
+        SELECT to_char((o."completedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone}, ${pattern}) AS period,
+               oi."workerId"                                                     AS "workerId",
+               u."name"                                                          AS "workerName",
+               COALESCE(SUM(oi."quantity") FILTER (WHERE oi."laborCost" IS NOT NULL), 0)::BIGINT AS pairs,
+               COALESCE(SUM(oi."laborCost"::BIGINT * oi."quantity"), 0)::BIGINT AS amount,
+               COUNT(*) FILTER (WHERE oi."laborCost" IS NULL)::BIGINT            AS missing
+        FROM "order_items" oi
+        JOIN "orders" o ON o."id" = oi."orderId"
+        LEFT JOIN "users" u ON u."id" = oi."workerId"
+        WHERE o."organizationId" = ${organizationId}::uuid
+          AND o."status" = 'COMPLETED'
+          AND o."completedAt" >= ${start} AND o."completedAt" < ${end}
+        GROUP BY 1, 2, 3
+      `,
     ])
 
-    return { income, expense }
+    return { income, expense, labor }
   }
 }

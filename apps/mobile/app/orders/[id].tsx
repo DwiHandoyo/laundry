@@ -5,10 +5,14 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { PAYMENT_METHOD_VALUES, type OrderStatus, type PaymentMethod } from '@laundry/shared'
 import { ChoiceChips } from '@/components/ChoiceChips'
 import { FormModal } from '@/components/FormModal'
+import { LaborPicker, type LaborValue } from '@/components/LaborPicker'
 import { QueryState } from '@/components/QueryState'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { StatusChip } from '@/components/StatusChip'
+import { useLaborRates, useSetItemLabor } from '@/hooks/useLabor'
 import { useOrder, useRecordPayment, useUpdateOrderStatus } from '@/hooks/useOrders'
+import { useUsers } from '@/hooks/useUsers'
+import { useAuthStore } from '@/store/auth'
 import { errorMessage } from '@/lib/api'
 import { formatRupiah, formatTanggal, formatTanggalJam, isOverdue, parseAmount } from '@/lib/format'
 import { id, orderStatusAction, orderStatusLabel, paymentMethodLabel, paymentStatusLabel, serviceUnitLabel } from '@/lib/i18n'
@@ -22,6 +26,19 @@ export default function OrderDetailScreen() {
   const order = useOrder(orderId)
   const updateStatus = useUpdateOrderStatus(orderId)
   const recordPayment = useRecordPayment(orderId)
+  const isOwner = useAuthStore((state) => state.user?.role === 'OWNER')
+  const laborRates = useLaborRates(isOwner)
+  const users = useUsers(isOwner)
+  const setItemLabor = useSetItemLabor(orderId)
+
+  // Dialog "Mulai Kerjakan" (owner): karyawan per item, dikirim bersama perubahan status.
+  const [startOpen, setStartOpen] = useState(false)
+  const [startWorkers, setStartWorkers] = useState<Record<string, string | null>>({})
+  const [startError, setStartError] = useState('')
+
+  const [laborItemId, setLaborItemId] = useState<string | null>(null)
+  const [laborDraft, setLaborDraft] = useState<LaborValue>({ laborCost: null, workerId: null })
+  const [laborError, setLaborError] = useState('')
 
   const [message, setMessage] = useState('')
   const [cancelOpen, setCancelOpen] = useState(false)
@@ -41,6 +58,12 @@ export default function OrderDetailScreen() {
       setCancelReason('')
       setCancelError('')
       setCancelOpen(true)
+      return
+    }
+    if (status === 'IN_PROGRESS' && isOwner && data) {
+      setStartWorkers(Object.fromEntries(data.items.map((item) => [item.id, item.worker?.id ?? null])))
+      setStartError('')
+      setStartOpen(true)
       return
     }
     try {
@@ -68,6 +91,45 @@ export default function OrderDetailScreen() {
     setPayOpen(true)
   }
 
+  const confirmStart = async () => {
+    if (!data) return
+    setStartError('')
+    // Kirim hanya item yang karyawannya berubah.
+    const itemWorkers = data.items
+      .filter((item) => (item.worker?.id ?? null) !== (startWorkers[item.id] ?? null))
+      .map((item) => ({ itemId: item.id, workerId: startWorkers[item.id] ?? null }))
+    try {
+      await updateStatus.mutateAsync({ status: 'IN_PROGRESS', ...(itemWorkers.length ? { itemWorkers } : {}) })
+      setStartOpen(false)
+      setMessage(id.order.updated)
+    } catch (cause) {
+      setStartError(errorMessage(cause, id.common.saveError))
+    }
+  }
+
+  const workerOptions = [
+    { value: 'none', label: id.labor.none },
+    ...(users.data?.data ?? []).filter((user) => user.isActive).map((user) => ({ value: user.id, label: user.name })),
+  ]
+
+  const openLabor = (itemId: string, value: LaborValue) => {
+    setLaborItemId(itemId)
+    setLaborDraft(value)
+    setLaborError('')
+  }
+
+  const saveLabor = async () => {
+    if (!laborItemId) return
+    setLaborError('')
+    try {
+      await setItemLabor.mutateAsync({ itemId: laborItemId, ...laborDraft })
+      setLaborItemId(null)
+      setMessage(id.labor.saved)
+    } catch (cause) {
+      setLaborError(errorMessage(cause, id.common.saveError))
+    }
+  }
+
   const confirmPayment = async () => {
     setPayError('')
     try {
@@ -86,7 +148,7 @@ export default function OrderDetailScreen() {
         {data && (
           <ScrollView
             contentContainerStyle={styles.container}
-            refreshControl={<RefreshControl refreshing={order.isRefetching} onRefresh={() => order.refetch()} />}
+            refreshControl={<RefreshControl refreshing={order.isRefetching} onRefresh={() => void order.refetch()} />}
           >
             <View style={styles.row}>
               <StatusChip status={data.status} />
@@ -132,6 +194,26 @@ export default function OrderDetailScreen() {
                         {item.quantity} {serviceUnitLabel(item.serviceUnit)} × {formatRupiah(item.unitPrice)}
                       </Text>
                       {item.notes ? <Text variant="bodySmall">{item.notes}</Text> : null}
+                      {isOwner && (
+                        <View style={styles.laborRow}>
+                          <Text variant="bodySmall" style={item.laborCost == null ? styles.warning : styles.muted}>
+                            {item.laborCost == null
+                              ? id.labor.notSet
+                              : `${id.labor.summary(formatRupiah(item.laborCost), item.quantity, formatRupiah(item.laborCost * item.quantity))}${
+                                  item.worker ? ` · ${id.labor.by(item.worker.name)}` : ''
+                                }`}
+                          </Text>
+                          {data.status !== 'CANCELLED' && (
+                            <Button
+                              compact
+                              mode="text"
+                              onPress={() => openLabor(item.id, { laborCost: item.laborCost ?? null, workerId: item.worker?.id ?? null })}
+                            >
+                              {id.labor.set}
+                            </Button>
+                          )}
+                        </View>
+                      )}
                     </View>
                     <Text>{formatRupiah(item.subtotal)}</Text>
                   </View>
@@ -224,6 +306,47 @@ export default function OrderDetailScreen() {
         <ChoiceChips options={methodOptions} value={method} onChange={setMethod} />
       </FormModal>
 
+      <FormModal
+        visible={startOpen}
+        title={id.labor.startTitle}
+        onDismiss={() => setStartOpen(false)}
+        onSubmit={confirmStart}
+        submitLabel={id.labor.startConfirm}
+        submitting={updateStatus.isPending}
+        error={startError}
+      >
+        <Text variant="bodySmall" style={styles.muted}>{id.labor.startHint}</Text>
+        {data?.items.map((item) => (
+          <View key={item.id} style={styles.gap}>
+            <Text variant="titleSmall">
+              {item.serviceName} · {item.quantity} {serviceUnitLabel(item.serviceUnit)}
+            </Text>
+            <ChoiceChips
+              options={workerOptions}
+              value={startWorkers[item.id] ?? 'none'}
+              onChange={(next) => setStartWorkers((current) => ({ ...current, [item.id]: next === 'none' ? null : next }))}
+            />
+          </View>
+        ))}
+      </FormModal>
+
+      <FormModal
+        visible={laborItemId !== null}
+        title={id.labor.edit}
+        onDismiss={() => setLaborItemId(null)}
+        onSubmit={saveLabor}
+        submitting={setItemLabor.isPending}
+        error={laborError}
+      >
+        <Text variant="titleSmall">{data?.items.find((item) => item.id === laborItemId)?.serviceName}</Text>
+        <LaborPicker
+          value={laborDraft}
+          onChange={setLaborDraft}
+          rates={laborRates.data?.data ?? []}
+          workers={users.data?.data ?? []}
+        />
+      </FormModal>
+
       <Snackbar visible={message !== ''} onDismiss={() => setMessage('')} duration={3000}>{message}</Snackbar>
     </View>
   )
@@ -240,4 +363,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   muted: { color: '#666' },
   danger: { color: dangerColor },
+  warning: { color: '#E65100' },
+  laborRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
 })

@@ -80,10 +80,12 @@ Satu bentuk untuk **semua** error di seluruh API:
 | `PATCH /orders/:id/status` → `CANCELLED` dari `RECEIVED` | ✅ | ✅ |
 | `PATCH /orders/:id/status` → `CANCELLED` dari `IN_PROGRESS` | ✅ | ❌ |
 | `PATCH /orders/:id/payment` | ✅ | ✅ |
-| `GET /reports/daily-summary`, `GET /reports/profit` | ✅ | ❌ |
+| `GET /reports/daily-summary`, `GET /reports/profit`, `GET /reports/cashbook`, `GET /reports/cashbook.xlsx` | ✅ | ❌ |
 | `GET /expenses` | ✅ semua | ✅ hanya catatan sendiri |
 | `POST /expenses` | ✅ | ✅ |
 | `PATCH /expenses/:id`, `DELETE /expenses/:id` | ✅ | ❌ |
+| `GET`/`POST /labor-rates`, `DELETE /labor-rates/:id` | ✅ | ❌ |
+| `PATCH /orders/:id/items/:itemId/labor`, `POST /orders` dengan `items[].laborCost`/`workerId` | ✅ | ❌ |
 | `GET /users`, `POST /users`, `PATCH /users/:id` | ✅ | ❌ |
 | `GET /organization`, `GET /organization/logo` | ✅ | ✅ |
 | `PATCH /organization`, `PUT`/`DELETE /organization/logo`, `/organization/bank-accounts*` | ✅ | ❌ |
@@ -592,9 +594,42 @@ GET /reports/profit?from=2026-11-01&to=2026-11-30
 |---|---|
 | `income` | Σ `Payment.amount` dengan `paidAt` di rentang, di luar pesanan `CANCELLED` |
 | `expense` | Σ `Expense.amount` dengan `spentOn` di rentang |
+| `labor` | Σ `OrderItem.laborCost × quantity` dari pesanan `COMPLETED` dengan `completedAt` di rentang |
+| `net` | `income − expense − labor` |
+| `laborByWorker` | Rekap upah per karyawan (`worker: null` = biaya terisi tanpa nama) |
+| `laborMissingItems` | Item dari pesanan selesai di rentang yang `laborCost`-nya masih kosong |
 | `marginPercent` | `net ÷ income × 100`, 1 desimal; `null` bila `income = 0` |
 | `series` | Setiap hari (bila rentang ≤ 62 hari) atau setiap bulan `YYYY-MM`, termasuk yang kosong |
 | `previous` | Periode sepanjang rentang tepat sebelum `from`. Satu bulan kalender penuh dibandingkan dengan bulan kalender sebelumnya |
+
+---
+
+### `GET /reports/cashbook` dan `GET /reports/cashbook.xlsx` — `OWNER`
+
+Query sama dengan `/reports/profit` (`from`, `to`, maks 366 hari). Buku kas berisi setiap uang masuk dan keluar sebagai baris, dengan aturan yang **sama persis** dengan laporan laba, sehingga `net` buku kas selalu sama dengan `net` laba bersih:
+
+| `source` | Arah | Tanggal |
+|---|---|---|
+| `PAYMENT` | `IN` | `paidAt` (di luar pesanan `CANCELLED`) |
+| `EXPENSE` | `OUT` | `spentOn` |
+| `LABOR` | `OUT` | `completedAt` pesanan `COMPLETED`, satu baris per item yang `laborCost`-nya terisi |
+
+Response JSON: `{ from, to, totalIn, totalOut, net, entries: CashbookEntry[] }`, urut tanggal naik.
+
+Versi `.xlsx` (`Content-Disposition: attachment; filename="Buku-Kas_<from>_<to>.xlsx"`) berisi dua sheet:
+- **Buku Kas**: Tanggal, Jenis, Kategori, Keterangan, No. Pesanan, Metode, Oleh, Masuk, Keluar, Saldo. Saldo dan baris Total berupa **rumus Excel** (dengan nilai tersimpan), jadi tetap benar kalau baris diubah. Header dibekukan dan ada filter.
+- **Ringkasan**: angka yang sama dengan `/reports/profit` — uang masuk, pengeluaran, upah, laba bersih, margin, rincian per metode, kategori, dan karyawan.
+
+## Biaya karyawan per sepatu — `OWNER`
+
+Pilihan dropdown dikelola lewat `GET /labor-rates`, `POST /labor-rates` (`{ "amount": 17500 }`, duplikat → `409 LABOR_RATE_TAKEN`), dan `DELETE /labor-rates/:id`. Organisasi baru mendapat 10.000, 12.500, dan 15.000.
+
+Setiap item pesanan menyimpan **nominalnya sendiri** (`laborCost`, per satuan) dan `workerId` (akun dari Kelola Staff), jadi mengubah daftar pilihan tidak mengubah pesanan lama. Nilainya diisi:
+
+- saat `POST /orders` lewat `items[].laborCost` dan `items[].workerId` — hanya OWNER, staff → `403 FORBIDDEN_ROLE`;
+- atau belakangan lewat `PATCH /orders/:id/items/:itemId/labor` dengan `{ "laborCost": 12500 | null, "workerId": "<uuid>" | null }`. Boleh setelah pesanan selesai; pesanan `CANCELLED` → `422 ORDER_ALREADY_FINAL`.
+
+`laborCost` dan `worker` pada item **hanya dikirim ke OWNER** — response untuk staff tidak memuat field-nya sama sekali.
 
 ---
 

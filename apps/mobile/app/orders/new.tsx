@@ -4,17 +4,20 @@ import { ActivityIndicator, Button, Card, HelperText, IconButton, List, Searchba
 import { useRouter } from 'expo-router'
 import type { CustomerResponse, ServiceResponse } from '@laundry/shared'
 import { FormModal } from '@/components/FormModal'
+import { LaborPicker, type LaborValue } from '@/components/LaborPicker'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { useCustomers } from '@/hooks/useCustomers'
 import { useDebounced } from '@/hooks/useDebounced'
+import { useLaborRates } from '@/hooks/useLabor'
 import { useCreateOrder } from '@/hooks/useOrders'
 import { useServices } from '@/hooks/useServices'
+import { useUsers } from '@/hooks/useUsers'
 import { errorMessage } from '@/lib/api'
 import { formatRupiah, parseAmount } from '@/lib/format'
 import { id, serviceUnitLabel } from '@/lib/i18n'
 import { useAuthStore } from '@/store/auth'
 
-type DraftItem = { service: ServiceResponse; quantity: number }
+type DraftItem = { service: ServiceResponse; quantity: number } & LaborValue
 type CustomerMode = 'search' | 'new'
 
 export default function NewOrderScreen() {
@@ -22,6 +25,9 @@ export default function NewOrderScreen() {
   const isOwner = useAuthStore((state) => state.user?.role === 'OWNER')
   const services = useServices(true)
   const createOrder = useCreateOrder()
+  // Biaya karyawan hanya untuk pemilik; staff tidak memuat datanya sama sekali.
+  const laborRates = useLaborRates(isOwner)
+  const users = useUsers(isOwner)
 
   const [mode, setMode] = useState<CustomerMode>('search')
   const [selected, setSelected] = useState<CustomerResponse | null>(null)
@@ -51,9 +57,13 @@ export default function NewOrderScreen() {
       if (found) {
         return current.map((item) => (item.service.id === service.id ? { ...item, quantity: item.quantity + 1 } : item))
       }
-      return [...current, { service, quantity: 1 }]
+      return [...current, { service, quantity: 1, laborCost: null, workerId: null }]
     })
     setPickerOpen(false)
+  }
+
+  const changeLabor = (serviceId: string, labor: LaborValue) => {
+    setItems((current) => current.map((item) => (item.service.id === serviceId ? { ...item, ...labor } : item)))
   }
 
   const changeQuantity = (serviceId: string, delta: number) => {
@@ -73,7 +83,11 @@ export default function NewOrderScreen() {
         ...(mode === 'search' && selected
           ? { customerId: selected.id }
           : { customer: { name: name.trim(), phone: phone.trim() } }),
-        items: items.map((item) => ({ serviceId: item.service.id, quantity: item.quantity })),
+        items: items.map((item) => ({
+          serviceId: item.service.id,
+          quantity: item.quantity,
+          ...(isOwner ? { laborCost: item.laborCost, workerId: item.workerId } : {}),
+        })),
         discount: isOwner ? discountValue : 0,
         notes: notes.trim() || null,
       })
@@ -138,6 +152,16 @@ export default function NewOrderScreen() {
                 <IconButton icon="plus" onPress={() => changeQuantity(item.service.id, 1)} />
               </View>
             </Card.Content>
+            {isOwner && (
+              <Card.Content style={styles.labor}>
+                <LaborPicker
+                  value={{ laborCost: item.laborCost, workerId: item.workerId }}
+                  onChange={(labor) => changeLabor(item.service.id, labor)}
+                  rates={laborRates.data?.data ?? []}
+                  workers={users.data?.data ?? []}
+                />
+              </Card.Content>
+            )}
           </Card>
         ))}
         <Button icon="plus" mode="outlined" onPress={() => setPickerOpen(true)}>{id.order.addService}</Button>
@@ -188,6 +212,7 @@ const styles = StyleSheet.create({
   itemRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   itemInfo: { flex: 1, gap: 2 },
   stepper: { flexDirection: 'row', alignItems: 'center' },
+  labor: { paddingTop: 8 },
   summary: { gap: 6 },
   summaryRow: { flexDirection: 'row', justifyContent: 'space-between' },
 })

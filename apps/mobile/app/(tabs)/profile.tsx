@@ -29,6 +29,8 @@ export default function ProfileScreen() {
       {user?.role === 'OWNER' && (
         <>
           <Button mode="outlined" icon="chart-line" onPress={() => router.push('/profit')}>{id.profit.manage}</Button>
+          <Button mode="outlined" icon="table" onPress={() => router.push('/cashbook')}>{id.cashbook.manage}</Button>
+          <Button mode="outlined" icon="account-hard-hat-outline" onPress={() => router.push('/labor-rates')}>{id.labor.manage}</Button>
           <Button mode="outlined" icon="account-cog-outline" onPress={() => router.push('/staff')}>{id.staff.manage}</Button>
         </>
       )}

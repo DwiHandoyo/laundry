@@ -28,6 +28,7 @@ const timeZone = process.env.APP_TIMEZONE ?? 'Asia/Jakarta'
 const orderNumbers = new OrderNumberService({ getOrThrow: () => timeZone } as unknown as ConfigService)
 
 const STAFF = { name: 'Sari Staff', email: 'staff@laundry.id', password: 'staff12345' }
+const DEMO_LABOR_COST = 12_500
 
 const CUSTOMERS = [
   { name: 'Andi Wijaya', phone: '0812-3456-7890', notes: 'Sepatu putih, jangan disikat keras' },
@@ -269,8 +270,9 @@ async function main(): Promise<void> {
 
     const paidAmount = demo.payment ? (demo.payment.amount === 'full' ? totals.total : demo.payment.amount) : 0
     const paidAt = demo.payment ? addHours(receivedAt, demo.payment.hoursAfter) : null
-    // Laporan "diterima hari ini" membaca updatedAt, jadi samakan dengan kejadian terakhir.
     const updatedAt = new Date(Math.max(last.createdAt.getTime(), paidAt?.getTime() ?? 0))
+    // Pesanan selesai diberi contoh biaya karyawan supaya laporan laba bersih punya isi.
+    const isDone = last.toStatus === OrderStatus.COMPLETED
 
     await prisma.$transaction(async (tx) => {
       const orderNumber = await orderNumbers.next(tx, organizationId, receivedAt)
@@ -295,10 +297,30 @@ async function main(): Promise<void> {
           cancelReason: last.toStatus === OrderStatus.CANCELLED ? last.note : null,
           createdAt: receivedAt,
           updatedAt,
-          items: { create: priced.map((item) => ({ ...item, createdAt: receivedAt })) },
+          items: {
+            create: priced.map((item) => ({
+              ...item,
+              createdAt: receivedAt,
+              ...(isDone ? { laborCost: DEMO_LABOR_COST, workerId: staff.id } : {}),
+            })),
+          },
           statusHistory: {
             create: history.map((h) => ({ ...h, changedById: creator.id })),
           },
+          // Riwayat pembayaran wajib ada, karena laporan uang masuk membacanya (paidAmount = Σ payments).
+          ...(demo.payment && paidAt && paidAmount > 0
+            ? {
+                payments: {
+                  create: {
+                    organizationId,
+                    amount: paidAmount,
+                    method: demo.payment.method,
+                    receivedById: creator.id,
+                    paidAt,
+                  },
+                },
+              }
+            : {}),
         },
       })
     })

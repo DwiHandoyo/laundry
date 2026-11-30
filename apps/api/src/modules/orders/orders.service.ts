@@ -13,6 +13,7 @@ import {
   type QueryOrderDailyCountsInput,
   type QueryOrdersInput,
   type RecordPaymentInput,
+  type SetItemLaborInput,
   type UpdateOrderStatusInput,
 } from '@laundry/shared'
 import type { AuthUser } from '../../common/decorators/current-user.decorator'
@@ -54,6 +55,10 @@ export class OrdersService {
     if (dto.discount > 0 && currentUser.role !== Role.OWNER) {
       throw new AppException('FORBIDDEN_ROLE', { field: 'discount' })
     }
+    const hasLabor = dto.items.some((i) => i.laborCost != null || i.workerId != null)
+    if (hasLabor && currentUser.role !== Role.OWNER) {
+      throw new AppException('FORBIDDEN_ROLE', { field: 'items.laborCost' })
+    }
 
     const { organizationId } = currentUser
     const order = await this.prisma.$transaction(async (tx) => {
@@ -67,7 +72,18 @@ export class OrdersService {
       assertAllServicesFound(services, dto.items)
       assertAllServicesActive(services)
 
-      const items = buildOrderItems(dto.items, services)
+      await this.assertWorkersInOrganization(
+        tx,
+        organizationId,
+        dto.items.map((i) => i.workerId),
+      )
+
+      // buildOrderItems menjaga urutan input, jadi indeks item sejajar dengan dto.items.
+      const items = buildOrderItems(dto.items, services).map((item, index) => ({
+        ...item,
+        laborCost: dto.items[index].laborCost ?? null,
+        workerId: dto.items[index].workerId ?? null,
+      }))
       const totals = calculateOrderTotals(items, dto.discount)
       const receivedAt = new Date()
       const estimatedDoneAt = calculateEstimatedDoneAt(services, receivedAt)
@@ -230,6 +246,10 @@ export class OrdersService {
         })
       }
 
+      if (dto.itemWorkers?.length) {
+        await this.applyItemWorkers(tx, existing.id, currentUser, dto.itemWorkers)
+      }
+
       const now = new Date()
       return tx.order.update({
         where: { id },
@@ -309,6 +329,72 @@ export class OrdersService {
         paymentMethod: updated.paymentMethod,
       }
     })
+  }
+
+  /**
+   * Atur biaya karyawan dan siapa yang mengerjakan satu item (OWNER).
+   * Boleh juga setelah pesanan selesai — sering baru diisi saat rekap upah.
+   */
+  async setItemLabor(
+    orderId: string,
+    itemId: string,
+    dto: SetItemLaborInput,
+    currentUser: AuthUser,
+  ): Promise<OrderResponse> {
+    const { organizationId } = currentUser
+    const order = await this.prisma.$transaction(async (tx) => {
+      const item = await tx.orderItem.findFirst({
+        where: { id: itemId, orderId, order: { organizationId } },
+        include: { order: { select: { status: true } } },
+      })
+      if (!item) throw new AppException('RESOURCE_NOT_FOUND')
+      if (item.order.status === OrderStatus.CANCELLED) {
+        throw new AppException('ORDER_ALREADY_FINAL', { currentStatus: item.order.status })
+      }
+      await this.assertWorkersInOrganization(tx, organizationId, [dto.workerId])
+
+      await tx.orderItem.update({
+        where: { id: itemId },
+        data: { laborCost: dto.laborCost, workerId: dto.workerId },
+      })
+      return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: ORDER_FULL_INCLUDE })
+    })
+    return toOrderResponse(order, currentUser.role)
+  }
+
+  /** Ganti karyawan beberapa item sekaligus (OWNER). Biaya karyawan tidak disentuh. */
+  private async applyItemWorkers(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    currentUser: AuthUser,
+    itemWorkers: Array<{ itemId: string; workerId: string | null }>,
+  ): Promise<void> {
+    if (currentUser.role !== Role.OWNER) {
+      throw new AppException('FORBIDDEN_ROLE', { field: 'itemWorkers' })
+    }
+    const itemIds = [...new Set(itemWorkers.map((w) => w.itemId))]
+    const found = await tx.orderItem.count({ where: { id: { in: itemIds }, orderId } })
+    if (found !== itemIds.length) throw new AppException('RESOURCE_NOT_FOUND', { itemIds })
+    await this.assertWorkersInOrganization(
+      tx,
+      currentUser.organizationId,
+      itemWorkers.map((w) => w.workerId),
+    )
+    for (const { itemId, workerId } of itemWorkers) {
+      await tx.orderItem.update({ where: { id: itemId }, data: { workerId } })
+    }
+  }
+
+  /** Karyawan dari organisasi lain diperlakukan sama dengan yang tidak ada (404). */
+  private async assertWorkersInOrganization(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    workerIds: Array<string | null | undefined>,
+  ): Promise<void> {
+    const ids = [...new Set(workerIds.filter((w): w is string => Boolean(w)))]
+    if (ids.length === 0) return
+    const found = await tx.user.count({ where: { id: { in: ids }, organizationId } })
+    if (found !== ids.length) throw new AppException('RESOURCE_NOT_FOUND', { workerIds: ids })
   }
 
   /**

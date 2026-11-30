@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
-import { Card, Text, useTheme } from 'react-native-paper'
-import { Redirect } from 'expo-router'
+import { Button, Card, Text, useTheme } from 'react-native-paper'
+import { Redirect, useRouter } from 'expo-router'
 import { PAYMENT_METHOD_VALUES, type ProfitReportResponse } from '@laundry/shared'
 import { monthOf, monthRange, type YearMonth } from '@/components/MonthCalendar'
 import { MonthSwitcher } from '@/components/MonthSwitcher'
@@ -14,6 +14,7 @@ import { useAuthStore } from '@/store/auth'
 import { dangerColor, successColor } from '@/theme'
 
 const CHART_HEIGHT = 120
+const LABOR_COLOR = '#E65100'
 
 /** Selisih dengan periode sebelumnya. Untuk pengeluaran, naik berarti buruk. */
 function Delta({ current, previous, higherIsBetter = true }: { current: number; previous: number; higherIsBetter?: boolean }) {
@@ -31,7 +32,8 @@ function Delta({ current, previous, higherIsBetter = true }: { current: number; 
 /** Grafik batang uang masuk vs keluar per hari — cukup View, tanpa pustaka grafik. */
 function DailyChart({ series }: { series: ProfitReportResponse['series'] }) {
   const theme = useTheme()
-  const max = Math.max(1, ...series.map((point) => Math.max(point.income, point.expense)))
+  // Batang keluar = pengeluaran + upah, ditumpuk (upah di atas) supaya terbaca sebagai satu total biaya.
+  const max = Math.max(1, ...series.map((point) => Math.max(point.income, point.expense + point.labor)))
   const height = (value: number) => (value > 0 ? Math.max(2, (value / max) * CHART_HEIGHT) : 0)
   return (
     <View style={styles.gap}>
@@ -39,7 +41,10 @@ function DailyChart({ series }: { series: ProfitReportResponse['series'] }) {
         {series.map((point) => (
           <View key={point.period} style={styles.chartDay}>
             <View style={[styles.bar, { height: height(point.income), backgroundColor: theme.colors.primary }]} />
-            <View style={[styles.bar, { height: height(point.expense), backgroundColor: dangerColor }]} />
+            <View style={styles.stack}>
+              <View style={{ height: height(point.labor), backgroundColor: LABOR_COLOR }} />
+              <View style={{ height: height(point.expense), backgroundColor: dangerColor }} />
+            </View>
           </View>
         ))}
       </View>
@@ -60,6 +65,8 @@ function DailyChart({ series }: { series: ProfitReportResponse['series'] }) {
         <Text variant="bodySmall">{id.profit.legendIncome}</Text>
         <View style={[styles.swatch, { backgroundColor: dangerColor }]} />
         <Text variant="bodySmall">{id.profit.legendExpense}</Text>
+        <View style={[styles.swatch, { backgroundColor: LABOR_COLOR }]} />
+        <Text variant="bodySmall">{id.profit.legendLabor}</Text>
       </View>
     </View>
   )
@@ -83,6 +90,7 @@ function ShareRow({ label, amount, total, color }: { label: string; amount: numb
 
 export default function ProfitScreen() {
   const theme = useTheme()
+  const router = useRouter()
   const isOwner = useAuthStore((state) => state.user?.role === 'OWNER')
   const today = todayKey()
   const [month, setMonth] = useState<YearMonth>(() => monthOf(today))
@@ -98,9 +106,10 @@ export default function ProfitScreen() {
       <ScreenHeader title={id.profit.title} />
       <ScrollView
         contentContainerStyle={styles.container}
-        refreshControl={<RefreshControl refreshing={report.isRefetching} onRefresh={() => report.refetch()} />}
+        refreshControl={<RefreshControl refreshing={report.isRefetching} onRefresh={() => void report.refetch()} />}
       >
         <MonthSwitcher month={month} onChange={setMonth} loading={report.isFetching && !report.isLoading} max={monthOf(today)} />
+        <Button mode="outlined" icon="table" onPress={() => router.push('/cashbook')}>{id.cashbook.open}</Button>
         <QueryState isLoading={report.isLoading} isError={report.isError} onRetry={() => report.refetch()}>
           {data && (
             <>
@@ -134,6 +143,22 @@ export default function ProfitScreen() {
                 </Card>
               </View>
 
+              <Card>
+                <Card.Content style={styles.gapSmall}>
+                  <Text variant="bodySmall" style={styles.muted}>{id.profit.labor}</Text>
+                  <Text variant="titleMedium">{formatRupiah(data.labor)}</Text>
+                  <Delta current={data.labor} previous={data.previous.labor} higherIsBetter={false} />
+                </Card.Content>
+              </Card>
+
+              {data.laborMissingItems > 0 && (
+                <Card mode="contained" style={styles.warningCard}>
+                  <Card.Content>
+                    <Text variant="bodyMedium" style={styles.warningText}>{id.profit.laborMissing(data.laborMissingItems)}</Text>
+                  </Card.Content>
+                </Card>
+              )}
+
               {data.granularity === 'day' && (
                 <Card>
                   <Card.Title title={id.profit.daily} />
@@ -156,6 +181,25 @@ export default function ProfitScreen() {
                         amount={row.amount}
                         total={data.expense}
                         color={dangerColor}
+                      />
+                    ))
+                  )}
+                </Card.Content>
+              </Card>
+
+              <Card>
+                <Card.Title title={id.profit.laborByWorker} />
+                <Card.Content style={styles.gap}>
+                  {data.laborByWorker.length === 0 ? (
+                    <Text style={styles.muted}>{id.profit.noLabor}</Text>
+                  ) : (
+                    data.laborByWorker.map((row) => (
+                      <ShareRow
+                        key={row.worker?.id ?? 'unnamed'}
+                        label={`${row.worker?.name ?? id.profit.unnamedWorker} · ${id.profit.pairs(row.pairs)}`}
+                        amount={row.amount}
+                        total={data.labor}
+                        color={LABOR_COLOR}
                       />
                     ))
                   )}
@@ -197,6 +241,9 @@ const styles = StyleSheet.create({
   chart: { height: CHART_HEIGHT, flexDirection: 'row', alignItems: 'flex-end', gap: 2 },
   chartDay: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 1 },
   bar: { flex: 1, borderTopLeftRadius: 2, borderTopRightRadius: 2 },
+  stack: { flex: 1, justifyContent: 'flex-end', borderTopLeftRadius: 2, borderTopRightRadius: 2, overflow: 'hidden' },
+  warningCard: { backgroundColor: '#FFF3E0' },
+  warningText: { color: '#E65100' },
   chartAxis: { flexDirection: 'row', gap: 2 },
   axisLabel: { flex: 1, textAlign: 'center', color: '#666', fontSize: 9 },
   legend: { flexDirection: 'row', alignItems: 'center', gap: 6 },

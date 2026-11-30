@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
+  CashbookResponse,
   CreateExpenseInput,
   ExpenseListResponse,
   ExpenseResponse,
@@ -49,6 +50,15 @@ export function useDeleteExpense() {
   return useMutation({
     mutationFn: (id: string) => api.delete(`/expenses/${id}`),
     onSuccess: invalidate,
+  })
+}
+
+export function useCashbook(range: { from: string; to: string }, enabled = true) {
+  return useQuery({
+    queryKey: ['reports', 'cashbook', range],
+    queryFn: () => api.get<CashbookResponse>(`/reports/cashbook${qs(range)}`),
+    placeholderData: keepPreviousData,
+    enabled,
   })
 }
 
