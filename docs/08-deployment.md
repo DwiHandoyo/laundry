@@ -46,24 +46,46 @@ Tabel tidak perlu dibuat manual — migrasi berjalan otomatis saat API pertama k
 
 Prasyarat: semua perubahan sudah di-push ke branch `main` di GitHub (Render men-deploy dari GitHub).
 
-1. Buka **render.com** › *Get Started* › login dengan **GitHub**.
-2. Dashboard › **New +** › **Blueprint**.
-3. Hubungkan repo `DwiHandoyo/laundry` (beri akses ke repo itu saat GitHub meminta), branch `main`.
-4. Render membaca `render.yaml` dan menampilkan layanan **laundry-api**. Isi nilai yang diminta:
-   - **`DATABASE_URL`** = connection string Session Pooler dari langkah 1.
-   - `JWT_ACCESS_SECRET` dan `JWT_REFRESH_SECRET` dibuat acak otomatis — tidak perlu diisi.
-5. Klik **Apply**. Build pertama ±5–10 menit. Pantau di tab *Logs*; tanda berhasil:
+Produksi saat ini: **`https://laundry-xsvc.onrender.com`** (layanan dibuat manual).
+
+> **Akun:** daftar Render dengan **email/Google pribadi**, bukan "Sign in with GitHub" — kalau email GitHub adalah email kantor, Render bisa memaksa login SSO kantor. Hubungkan GitHub belakangan hanya untuk akses repo.
+>
+> **Jalur manual, bukan Blueprint:** jalur Blueprint meminta kartu kredit; Web Service manual dengan instance **Free** tidak. `render.yaml` tetap di repo sebagai catatan konfigurasi, tapi tidak dipakai.
+
+1. Dashboard › **New +** › **Web Service** › *Build and deploy from a Git repository* › pilih repo `laundry` (izinkan akses repo itu saja).
+2. Isi:
+
+   | Kolom | Isi |
+   |---|---|
+   | Language | **Docker** |
+   | Branch | `main` |
+   | Region | **Singapore** |
+   | Root Directory | *(kosong)* |
+   | Instance Type | **Free** |
+   | *Advanced* › Dockerfile Path | `./apps/api/Dockerfile` |
+   | *Advanced* › Docker Build Context Directory | `.` |
+   | *Advanced* › Health Check Path | `/api/v1/health/ready` |
+
+3. **Environment Variables** (bisa tempel sekaligus lewat *Add from .env*):
+
+   | Key | Value |
+   |---|---|
+   | `NODE_ENV` | `production` |
+   | `APP_TIMEZONE` | `Asia/Jakarta` |
+   | `DATABASE_URL` | connection string Session Pooler (port **5432**) dari langkah 1 |
+   | `JWT_ACCESS_SECRET` | acak ≥ 32 karakter |
+   | `JWT_REFRESH_SECRET` | acak ≥ 32 karakter, berbeda |
+
+   Buat secret acak: `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` (jalankan dua kali). **Jangan pernah diganti** setelah dipakai — semua pengguna akan ter-logout.
+4. **Deploy Web Service**. Build pertama ±5–10 menit. Tanda berhasil di tab *Logs*:
    ```
-   5 migrations found in prisma/migrations
-   ...
    All migrations have been successfully applied.
    Nest application successfully started
    ```
-6. Catat URL layanan di bagian atas halaman, mis. `https://laundry-api.onrender.com` (bisa ada akhiran acak).
-7. Cek di browser: `https://<url-render>/api/v1/health/ready` harus menampilkan
-   `{"status":"ok","database":"ok"}`.
+5. Cek: `https://<url-render>/api/v1/health/ready` → `{"status":"ok","database":"ok"}`.
+6. Opsional, *Settings* › **Build Filters** › Included Paths: `apps/api/**`, `packages/shared/**`, `package.json`, `package-lock.json` — supaya perubahan yang hanya menyentuh aplikasi mobile tidak memicu deploy API.
 
-Setiap push ke `main` yang mengubah API atau `packages/shared` otomatis di-deploy ulang. Kalau deploy baru gagal health check, versi lama tetap jalan.
+Setiap push ke `main` otomatis di-deploy ulang. Kalau deploy baru gagal health check, versi lama tetap jalan.
 
 ## Langkah 3 — cron-job.org: cegah API tidur
 
@@ -102,6 +124,38 @@ curl -X POST https://<url-render>/api/v1/auth/register \
 ```
 
 Usaha baru otomatis mendapat layanan default dan pilihan biaya karyawan (10.000 / 12.500 / 15.000).
+
+## Langkah 6 — Aplikasi Android (EAS Build)
+
+APK dibuat di server Expo (gratis: 15 build Android/bulan) dan dipasang langsung di HP — tidak lewat Play Store.
+
+| File | Fungsi |
+|---|---|
+| [`apps/mobile/eas.json`](../apps/mobile/eas.json) | Profil `preview` & `production` (APK, distribusi internal) dengan `EXPO_PUBLIC_API_URL` produksi |
+| `apps/mobile/package.json` › `eas-build-post-install` | Membangun `@laundry/shared` di server EAS (folder `dist`-nya tidak ada di git) |
+
+Alamat API **ditanam saat build** dari `env` di `eas.json` — `.env` lokal (IP laptop) tidak ikut terunggah. Kalau URL Render berubah, ubah `eas.json` lalu build ulang.
+
+Sekali saja:
+
+1. Buat akun di **expo.dev** (pakai email pribadi).
+2. Dari folder `apps/mobile`:
+   ```bash
+   npx eas-cli login
+   npx eas-cli init        # menautkan proyek; menulis extra.eas.projectId ke app.json
+   ```
+   Commit perubahan `app.json` yang dibuat `eas init`.
+
+Setiap kali build:
+
+```bash
+cd apps/mobile
+npx eas-cli build --platform android --profile production
+```
+
+Pertama kali, jawab **Yes** saat ditanya membuat Android keystore baru (disimpan aman oleh Expo — jangan dihapus, APK berikutnya harus ditandatangani dengan keystore yang sama agar bisa meng-update tanpa uninstall). Build ±10–20 menit (antrean gratis). Di akhir muncul **link dan QR code**: buka di HP › unduh APK › pasang (izinkan "Instal dari sumber tidak dikenal").
+
+`production` menaikkan `versionCode` otomatis, jadi APK baru bisa dipasang menimpa yang lama tanpa kehilangan data login.
 
 ---
 

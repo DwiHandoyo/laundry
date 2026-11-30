@@ -4,6 +4,7 @@
     "slug": "laundry-outlet",
     "version": "0.1.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "scheme": "laundry",
     "userInterfaceStyle": "light",
     "plugins": [
@@ -13,20 +14,49 @@
         "expo-image-picker",
         {
           "photosPermission": "Izinkan akses galeri untuk memilih logo usaha.",
-          "cameraPermission": false
+          "cameraPermission": false,
+          "microphonePermission": false
         }
       ],
       "expo-sharing",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 260,
+          "resizeMode": "contain",
+          "backgroundColor": "#000000"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
     },
     "android": {
-      "package": "id.laundry.outlet"
+      "package": "id.laundry.outlet",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#000000"
+      },
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
     },
     "ios": {
       "bundleIdentifier": "id.laundry.outlet"
-    }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "9c311e32-638e-461b-9d46-427cca643aa1"
+      }
+    },
+    "owner": "dwihandoyo1"
   }
 }
