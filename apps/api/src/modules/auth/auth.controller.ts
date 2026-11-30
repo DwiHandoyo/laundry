@@ -1,11 +1,18 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, UsePipes } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
-import { loginSchema, refreshSchema, type LoginInput, type RefreshInput } from '@laundry/shared'
+import {
+  loginSchema,
+  refreshSchema,
+  registerSchema,
+  type LoginInput,
+  type RefreshInput,
+  type RegisterInput,
+} from '@laundry/shared'
 import { CurrentUser, type AuthUser } from '../../common/decorators/current-user.decorator'
 import { Public } from '../../common/decorators/public.decorator'
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe'
 import { AuthService } from './auth.service'
-import { LoginDto, RefreshDto } from './dto/auth.dto'
+import { LoginDto, RefreshDto, RegisterDto } from './dto/auth.dto'
 
 @ApiTags('auth')
 @Controller('auth')
@@ -19,6 +26,14 @@ export class AuthController {
   @UsePipes(new ZodValidationPipe(loginSchema))
   login(@Body() body: LoginDto) {
     return this.authService.login(body as unknown as LoginInput)
+  }
+
+  @Public()
+  @Post('register')
+  @ApiOperation({ summary: 'Daftarkan organisasi baru beserta akun pemilik pertamanya' })
+  @UsePipes(new ZodValidationPipe(registerSchema))
+  register(@Body() body: RegisterDto) {
+    return this.authService.register(body as unknown as RegisterInput)
   }
 
   @Public()

@@ -70,7 +70,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
               ? 'RESOURCE_NOT_FOUND'
               : status === 400
                 ? 'VALIDATION_FAILED'
-                : 'INTERNAL_ERROR'
+                : status === 413
+                  ? 'PAYLOAD_TOO_LARGE'
+                  : 'INTERNAL_ERROR'
       const payload = exception.getResponse()
       const message =
         typeof payload === 'string'

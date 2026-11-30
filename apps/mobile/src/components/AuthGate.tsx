@@ -12,9 +12,10 @@ export function AuthGate({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (!hydrated) return
-    const inLogin = segments[0] === 'login'
-    if (!user && !inLogin) router.replace('/login')
-    if (user && inLogin) router.replace('/(tabs)')
+    // Layar yang boleh dibuka tanpa sesi.
+    const inPublic = segments[0] === 'login' || segments[0] === 'register'
+    if (!user && !inPublic) router.replace('/login')
+    if (user && inPublic) router.replace('/(tabs)')
   }, [hydrated, router, segments, user])
 
   if (!hydrated) return <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator /></View>

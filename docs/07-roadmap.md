@@ -139,7 +139,7 @@ Diurutkan dari yang paling mungkin dibutuhkan lebih dulu. Tidak dikerjakan sampa
 Object storage + upload dari kamera, ditautkan ke `OrderItem`. Menyelesaikan sengketa kondisi sepatu, dan sekaligus menjadi bahan promosi. **Bernilai paling tinggi di antara fase lanjutan.**
 
 ### Payment gateway (Midtrans / Xendit)
-Menambah tabel `Payment` sebagai riwayat transaksi, dengan `Order.paidAmount` menjadi nilai turunan. Ini juga yang memperbaiki keterbatasan `revenue.collected` pada [laporan harian](04-api-contract.md#laporan).
+Tabel `Payment` sebagai riwayat transaksi sudah ada (dipakai laporan laba bersih), jadi integrasi gateway tinggal menambah pencatatan pembayaran dari webhook ke tabel yang sama.
 
 ### Notifikasi pelanggan
 WhatsApp Business API atau SMS saat status berubah menjadi `READY`. Mengurangi telepon masuk "sudah selesai belum?" secara langsung.

@@ -1,0 +1,34 @@
+# Render Blueprint — API laundry (paket gratis, region Singapura).
+# Dashboard Render › New › Blueprint › pilih repo ini. Panduan: docs/08-deployment.md
+services:
+  - type: web
+    name: laundry-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    # Cek API + koneksi database. Deploy dianggap gagal (versi lama tetap jalan) bila tidak sehat.
+    healthCheckPath: /api/v1/health/ready
+    autoDeploy: true
+    # Perubahan yang hanya menyentuh aplikasi mobile/dokumen tidak memicu deploy API.
+    buildFilter:
+      paths:
+        - apps/api/**
+        - packages/shared/**
+        - package.json
+        - package-lock.json
+        - tsconfig.base.json
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_TIMEZONE
+        value: Asia/Jakarta
+      # Connection string Session Pooler Supabase — diisi manual di dashboard, tidak pernah di repo.
+      - key: DATABASE_URL
+        sync: false
+      # Dibuat acak oleh Render saat Blueprint pertama kali dibuat.
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true

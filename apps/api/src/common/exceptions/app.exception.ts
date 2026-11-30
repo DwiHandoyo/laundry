@@ -15,6 +15,8 @@ export const ERROR_CATALOG = {
   CUSTOMER_PHONE_TAKEN: { status: 409, message: 'Nomor HP sudah terdaftar atas pelanggan lain.' },
   SERVICE_CODE_TAKEN: { status: 409, message: 'Kode layanan sudah dipakai.' },
   USER_EMAIL_TAKEN: { status: 409, message: 'Email sudah terdaftar.' },
+  USER_PHONE_TAKEN: { status: 409, message: 'Nomor HP sudah dipakai akun lain.' },
+  LABOR_RATE_TAKEN: { status: 409, message: 'Nominal biaya karyawan itu sudah ada di daftar.' },
   SERVICE_INACTIVE: {
     status: 422,
     message: 'Ada layanan yang sudah tidak aktif dalam pesanan ini.',
@@ -31,6 +33,13 @@ export const ERROR_CATALOG = {
   },
   PAYMENT_EXCEEDS_TOTAL: { status: 422, message: 'Nominal pembayaran melebihi sisa tagihan.' },
   DISCOUNT_EXCEEDS_SUBTOTAL: { status: 422, message: 'Diskon melebihi subtotal pesanan.' },
+  LAST_OWNER: {
+    status: 422,
+    message: 'Organisasi harus memiliki minimal satu pemilik yang aktif.',
+  },
+  LOGO_INVALID: { status: 422, message: 'Logo harus berupa gambar PNG, JPEG, atau WebP.' },
+  LOGO_TOO_LARGE: { status: 413, message: 'Ukuran logo maksimal 512 KB.' },
+  PAYLOAD_TOO_LARGE: { status: 413, message: 'Data yang dikirim terlalu besar.' },
   INTERNAL_ERROR: { status: 500, message: 'Terjadi kesalahan pada sistem.' },
 } as const
 

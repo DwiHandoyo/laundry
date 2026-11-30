@@ -21,19 +21,26 @@ export function toCustomerResponse(c: Customer): CustomerResponse {
   }
 }
 
+/** Setiap query difilter `organizationId`; pelanggan organisasi lain = RESOURCE_NOT_FOUND. */
 @Injectable()
 export class CustomersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll(query: QueryCustomersInput): Promise<Paginated<CustomerResponse>> {
-    const where: Prisma.CustomerWhereInput = query.search
-      ? {
-          OR: [
-            { name: { contains: query.search, mode: 'insensitive' } },
-            { phone: { contains: normalizePhone(query.search).replace(/^\+62/, '') } },
-          ],
-        }
-      : {}
+  async findAll(
+    organizationId: string,
+    query: QueryCustomersInput,
+  ): Promise<Paginated<CustomerResponse>> {
+    const where: Prisma.CustomerWhereInput = {
+      organizationId,
+      ...(query.search
+        ? {
+            OR: [
+              { name: { contains: query.search, mode: 'insensitive' } },
+              { phone: { contains: normalizePhone(query.search).replace(/^\+62/, '') } },
+            ],
+          }
+        : {}),
+    }
 
     const [rows, total] = await Promise.all([
       this.prisma.customer.findMany({
@@ -64,9 +71,9 @@ export class CustomersService {
     }
   }
 
-  async findOne(id: string) {
-    const customer = await this.prisma.customer.findUnique({
-      where: { id },
+  async findOne(organizationId: string, id: string) {
+    const customer = await this.prisma.customer.findFirst({
+      where: { id, organizationId },
       include: {
         _count: { select: { orders: true } },
         orders: {
@@ -102,28 +109,36 @@ export class CustomersService {
     }
   }
 
-  async create(input: CreateCustomerInput): Promise<CustomerResponse> {
+  async create(organizationId: string, input: CreateCustomerInput): Promise<CustomerResponse> {
     const phone = normalizePhone(input.phone)
-    const existing = await this.prisma.customer.findUnique({ where: { phone } })
+    const existing = await this.prisma.customer.findUnique({
+      where: { organizationId_phone: { organizationId, phone } },
+    })
     if (existing) {
       // details.customerId membuat client bisa langsung menawarkan "pakai pelanggan ini"
       throw new AppException('CUSTOMER_PHONE_TAKEN', { customerId: existing.id, phone })
     }
 
     const customer = await this.prisma.customer.create({
-      data: { name: input.name, phone, notes: input.notes ?? null },
+      data: { organizationId, name: input.name, phone, notes: input.notes ?? null },
     })
     return toCustomerResponse(customer)
   }
 
-  async update(id: string, input: UpdateCustomerInput): Promise<CustomerResponse> {
-    const existing = await this.prisma.customer.findUnique({ where: { id } })
+  async update(
+    organizationId: string,
+    id: string,
+    input: UpdateCustomerInput,
+  ): Promise<CustomerResponse> {
+    const existing = await this.prisma.customer.findFirst({ where: { id, organizationId } })
     if (!existing) throw new AppException('RESOURCE_NOT_FOUND')
 
     let phone: string | undefined
     if (input.phone !== undefined) {
       phone = normalizePhone(input.phone)
-      const clash = await this.prisma.customer.findUnique({ where: { phone } })
+      const clash = await this.prisma.customer.findUnique({
+        where: { organizationId_phone: { organizationId, phone } },
+      })
       if (clash && clash.id !== id) {
         throw new AppException('CUSTOMER_PHONE_TAKEN', { customerId: clash.id, phone })
       }

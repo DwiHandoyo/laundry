@@ -5,17 +5,20 @@ import {
   OrderStatus,
   Role,
   type CreateOrderInput,
+  type OrderDailyCountsResponse,
   type OrderResponse,
   type OrderSummaryResponse,
   type Paginated,
   type PaymentResponse,
+  type QueryOrderDailyCountsInput,
   type QueryOrdersInput,
   type RecordPaymentInput,
+  type SetItemLaborInput,
   type UpdateOrderStatusInput,
 } from '@laundry/shared'
 import type { AuthUser } from '../../common/decorators/current-user.decorator'
 import { AppException } from '../../common/exceptions/app.exception'
-import { zonedDayRange } from '../../common/utils/date'
+import { zonedDateString, zonedDayRange } from '../../common/utils/date'
 import { normalizePhone } from '../../common/utils/phone'
 import { PrismaService } from '../../prisma/prisma.service'
 import { OrderNumberService } from './order-number.service'
@@ -52,26 +55,44 @@ export class OrdersService {
     if (dto.discount > 0 && currentUser.role !== Role.OWNER) {
       throw new AppException('FORBIDDEN_ROLE', { field: 'discount' })
     }
+    const hasLabor = dto.items.some((i) => i.laborCost != null || i.workerId != null)
+    if (hasLabor && currentUser.role !== Role.OWNER) {
+      throw new AppException('FORBIDDEN_ROLE', { field: 'items.laborCost' })
+    }
 
+    const { organizationId } = currentUser
     const order = await this.prisma.$transaction(async (tx) => {
-      const customerId = await this.resolveCustomer(tx, dto)
+      const customerId = await this.resolveCustomer(tx, organizationId, dto)
 
-      // Harga SELALU dari database, tidak pernah dari client.
+      // Harga SELALU dari database, tidak pernah dari client. Layanan organisasi lain
+      // tidak ikut terbaca, sehingga ditolak assertAllServicesFound sebagai tidak ditemukan.
       const services = await tx.service.findMany({
-        where: { id: { in: dto.items.map((i) => i.serviceId) } },
+        where: { id: { in: dto.items.map((i) => i.serviceId) }, organizationId },
       })
       assertAllServicesFound(services, dto.items)
       assertAllServicesActive(services)
 
-      const items = buildOrderItems(dto.items, services)
+      await this.assertWorkersInOrganization(
+        tx,
+        organizationId,
+        dto.items.map((i) => i.workerId),
+      )
+
+      // buildOrderItems menjaga urutan input, jadi indeks item sejajar dengan dto.items.
+      const items = buildOrderItems(dto.items, services).map((item, index) => ({
+        ...item,
+        laborCost: dto.items[index].laborCost ?? null,
+        workerId: dto.items[index].workerId ?? null,
+      }))
       const totals = calculateOrderTotals(items, dto.discount)
       const receivedAt = new Date()
       const estimatedDoneAt = calculateEstimatedDoneAt(services, receivedAt)
 
-      const orderNumber = await this.orderNumberService.next(tx, receivedAt)
+      const orderNumber = await this.orderNumberService.next(tx, organizationId, receivedAt)
 
       return tx.order.create({
         data: {
+          organizationId,
           orderNumber,
           customerId,
           createdById: currentUser.id,
@@ -98,34 +119,11 @@ export class OrdersService {
     return toOrderResponse(order, currentUser.role)
   }
 
-  async findAll(query: QueryOrdersInput): Promise<Paginated<OrderSummaryResponse>> {
-    const timeZone = this.config.getOrThrow<string>('APP_TIMEZONE')
-    const where: Prisma.OrderWhereInput = {}
-
-    if (query.status) {
-      const statuses = query.status
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s): s is OrderStatus => s in OrderStatus)
-      if (statuses.length > 0) where.status = { in: statuses }
-    }
-
-    if (query.customerId) where.customerId = query.customerId
-
-    if (query.from || query.to) {
-      const receivedAt: Prisma.DateTimeFilter = {}
-      if (query.from) receivedAt.gte = zonedDayRange(query.from, timeZone).start
-      if (query.to) receivedAt.lt = zonedDayRange(query.to, timeZone).end
-      where.receivedAt = receivedAt
-    }
-
-    if (query.search) {
-      where.OR = [
-        { orderNumber: { contains: query.search, mode: 'insensitive' } },
-        { customer: { name: { contains: query.search, mode: 'insensitive' } } },
-        { customer: { phone: { contains: query.search.replace(/\D/g, '') } } },
-      ]
-    }
+  async findAll(
+    organizationId: string,
+    query: QueryOrdersInput,
+  ): Promise<Paginated<OrderSummaryResponse>> {
+    const where = this.buildListWhere(organizationId, query)
 
     const [field, direction] = query.sort.split(':') as [
       'receivedAt' | 'estimatedDoneAt',
@@ -154,9 +152,73 @@ export class OrdersService {
     }
   }
 
+  /**
+   * Jumlah pesanan per tanggal masuk untuk tampilan kalender.
+   * Filter yang sama dengan findAll, sehingga angka di kalender selalu cocok dengan daftarnya.
+   * Dikelompokkan di aplikasi (bukan SQL) karena rentang dibatasi 62 hari di skema query.
+   */
+  async dailyCounts(
+    organizationId: string,
+    query: QueryOrderDailyCountsInput,
+  ): Promise<OrderDailyCountsResponse> {
+    const timeZone = this.config.getOrThrow<string>('APP_TIMEZONE')
+    const rows = await this.prisma.order.findMany({
+      where: this.buildListWhere(organizationId, query),
+      select: { receivedAt: true },
+    })
+
+    const counts = new Map<string, number>()
+    for (const row of rows) {
+      const date = zonedDateString(row.receivedAt, timeZone)
+      counts.set(date, (counts.get(date) ?? 0) + 1)
+    }
+
+    return {
+      data: [...counts.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, count]) => ({ date, count })),
+    }
+  }
+
+  /** Satu-satunya pembentuk filter daftar pesanan — selalu diawali organisasi pemanggil. */
+  private buildListWhere(
+    organizationId: string,
+    query: Pick<QueryOrdersInput, 'status' | 'search' | 'from' | 'to'> & { customerId?: string },
+  ): Prisma.OrderWhereInput {
+    const timeZone = this.config.getOrThrow<string>('APP_TIMEZONE')
+    const where: Prisma.OrderWhereInput = { organizationId }
+
+    if (query.status) {
+      const statuses = query.status
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s): s is OrderStatus => s in OrderStatus)
+      if (statuses.length > 0) where.status = { in: statuses }
+    }
+
+    if (query.customerId) where.customerId = query.customerId
+
+    if (query.from || query.to) {
+      const receivedAt: Prisma.DateTimeFilter = {}
+      if (query.from) receivedAt.gte = zonedDayRange(query.from, timeZone).start
+      if (query.to) receivedAt.lt = zonedDayRange(query.to, timeZone).end
+      where.receivedAt = receivedAt
+    }
+
+    if (query.search) {
+      where.OR = [
+        { orderNumber: { contains: query.search, mode: 'insensitive' } },
+        { customer: { name: { contains: query.search, mode: 'insensitive' } } },
+        { customer: { phone: { contains: query.search.replace(/\D/g, '') } } },
+      ]
+    }
+
+    return where
+  }
+
   async findOne(id: string, currentUser: AuthUser): Promise<OrderResponse> {
-    const order = await this.prisma.order.findUnique({
-      where: { id },
+    const order = await this.prisma.order.findFirst({
+      where: { id, organizationId: currentUser.organizationId },
       include: ORDER_FULL_INCLUDE,
     })
     if (!order) throw new AppException('RESOURCE_NOT_FOUND')
@@ -170,7 +232,9 @@ export class OrdersService {
     currentUser: AuthUser,
   ): Promise<OrderResponse> {
     const order = await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.order.findUnique({ where: { id } })
+      const existing = await tx.order.findFirst({
+        where: { id, organizationId: currentUser.organizationId },
+      })
       if (!existing) throw new AppException('RESOURCE_NOT_FOUND')
 
       const target = dto.status as OrderStatus
@@ -180,6 +244,10 @@ export class OrdersService {
         throw new AppException('VALIDATION_FAILED', {
           fields: { note: 'Alasan pembatalan wajib diisi' },
         })
+      }
+
+      if (dto.itemWorkers?.length) {
+        await this.applyItemWorkers(tx, existing.id, currentUser, dto.itemWorkers)
       }
 
       const now = new Date()
@@ -214,10 +282,12 @@ export class OrdersService {
   async recordPayment(
     id: string,
     dto: RecordPaymentInput,
-    _currentUser: AuthUser,
+    currentUser: AuthUser,
   ): Promise<PaymentResponse> {
     return this.prisma.$transaction(async (tx) => {
-      const existing = await tx.order.findUnique({ where: { id } })
+      const existing = await tx.order.findFirst({
+        where: { id, organizationId: currentUser.organizationId },
+      })
       if (!existing) throw new AppException('RESOURCE_NOT_FOUND')
 
       if (existing.status === OrderStatus.CANCELLED) {
@@ -239,6 +309,15 @@ export class OrdersService {
           paidAmount,
           paymentStatus: derivePaymentStatus(paidAmount, existing.total),
           paymentMethod: dto.method,
+          // Riwayat dan jumlah berjalan ditulis dalam transaksi yang sama, jadi tidak bisa selisih.
+          payments: {
+            create: {
+              organizationId: currentUser.organizationId,
+              amount: dto.amount,
+              method: dto.method,
+              receivedById: currentUser.id,
+            },
+          },
         },
       })
 
@@ -253,27 +332,98 @@ export class OrdersService {
   }
 
   /**
+   * Atur biaya karyawan dan siapa yang mengerjakan satu item (OWNER).
+   * Boleh juga setelah pesanan selesai — sering baru diisi saat rekap upah.
+   */
+  async setItemLabor(
+    orderId: string,
+    itemId: string,
+    dto: SetItemLaborInput,
+    currentUser: AuthUser,
+  ): Promise<OrderResponse> {
+    const { organizationId } = currentUser
+    const order = await this.prisma.$transaction(async (tx) => {
+      const item = await tx.orderItem.findFirst({
+        where: { id: itemId, orderId, order: { organizationId } },
+        include: { order: { select: { status: true } } },
+      })
+      if (!item) throw new AppException('RESOURCE_NOT_FOUND')
+      if (item.order.status === OrderStatus.CANCELLED) {
+        throw new AppException('ORDER_ALREADY_FINAL', { currentStatus: item.order.status })
+      }
+      await this.assertWorkersInOrganization(tx, organizationId, [dto.workerId])
+
+      await tx.orderItem.update({
+        where: { id: itemId },
+        data: { laborCost: dto.laborCost, workerId: dto.workerId },
+      })
+      return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: ORDER_FULL_INCLUDE })
+    })
+    return toOrderResponse(order, currentUser.role)
+  }
+
+  /** Ganti karyawan beberapa item sekaligus (OWNER). Biaya karyawan tidak disentuh. */
+  private async applyItemWorkers(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    currentUser: AuthUser,
+    itemWorkers: Array<{ itemId: string; workerId: string | null }>,
+  ): Promise<void> {
+    if (currentUser.role !== Role.OWNER) {
+      throw new AppException('FORBIDDEN_ROLE', { field: 'itemWorkers' })
+    }
+    const itemIds = [...new Set(itemWorkers.map((w) => w.itemId))]
+    const found = await tx.orderItem.count({ where: { id: { in: itemIds }, orderId } })
+    if (found !== itemIds.length) throw new AppException('RESOURCE_NOT_FOUND', { itemIds })
+    await this.assertWorkersInOrganization(
+      tx,
+      currentUser.organizationId,
+      itemWorkers.map((w) => w.workerId),
+    )
+    for (const { itemId, workerId } of itemWorkers) {
+      await tx.orderItem.update({ where: { id: itemId }, data: { workerId } })
+    }
+  }
+
+  /** Karyawan dari organisasi lain diperlakukan sama dengan yang tidak ada (404). */
+  private async assertWorkersInOrganization(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    workerIds: Array<string | null | undefined>,
+  ): Promise<void> {
+    const ids = [...new Set(workerIds.filter((w): w is string => Boolean(w)))]
+    if (ids.length === 0) return
+    const found = await tx.user.count({ where: { id: { in: ids }, organizationId } })
+    if (found !== ids.length) throw new AppException('RESOURCE_NOT_FOUND', { workerIds: ids })
+  }
+
+  /**
    * Pakai pelanggan yang sudah ada, atau buat baru dari data inline.
    * Kalau nomor HP inline ternyata sudah terdaftar, pakai yang ada dan jangan error —
    * ini alur yang paling sering terjadi di meja outlet.
    */
   private async resolveCustomer(
     tx: Prisma.TransactionClient,
+    organizationId: string,
     dto: CreateOrderInput,
   ): Promise<string> {
     if (dto.customerId) {
-      const customer = await tx.customer.findUnique({ where: { id: dto.customerId } })
+      const customer = await tx.customer.findFirst({
+        where: { id: dto.customerId, organizationId },
+      })
       if (!customer) throw new AppException('RESOURCE_NOT_FOUND', { customerId: dto.customerId })
       return customer.id
     }
 
     const inline = dto.customer!
     const phone = normalizePhone(inline.phone)
-    const existing = await tx.customer.findUnique({ where: { phone } })
+    const existing = await tx.customer.findUnique({
+      where: { organizationId_phone: { organizationId, phone } },
+    })
     if (existing) return existing.id
 
     const created = await tx.customer.create({
-      data: { name: inline.name, phone, notes: inline.notes ?? null },
+      data: { organizationId, name: inline.name, phone, notes: inline.notes ?? null },
     })
     return created.id
   }

@@ -17,8 +17,10 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       throw new Error('truncateAll() hanya boleh dipanggil di lingkungan test')
     }
     await this.$executeRawUnsafe(`
-      TRUNCATE TABLE "order_status_history", "order_items", "orders",
-                     "order_sequences", "customers", "services", "users"
+      TRUNCATE TABLE "payments", "expenses", "labor_rates",
+                     "order_status_history", "order_items", "orders",
+                     "order_sequences", "customers", "services", "users",
+                     "organization_bank_accounts", "organization_logos", "organizations"
       RESTART IDENTITY CASCADE
     `)
   }

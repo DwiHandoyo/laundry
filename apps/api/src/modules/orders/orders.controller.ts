@@ -1,16 +1,22 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import {
+  Role,
   createOrderSchema,
+  queryOrderDailyCountsSchema,
   queryOrdersSchema,
   recordPaymentSchema,
+  setItemLaborSchema,
   updateOrderStatusSchema,
   type CreateOrderInput,
+  type QueryOrderDailyCountsInput,
   type QueryOrdersInput,
   type RecordPaymentInput,
+  type SetItemLaborInput,
   type UpdateOrderStatusInput,
 } from '@laundry/shared'
 import { CurrentUser, type AuthUser } from '../../common/decorators/current-user.decorator'
+import { Roles } from '../../common/decorators/roles.decorator'
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe'
 import { OrdersService } from './orders.service'
 
@@ -31,8 +37,21 @@ export class OrdersController {
 
   @Get()
   @ApiOperation({ summary: 'Daftar pesanan dengan filter status, tanggal, dan pencarian' })
-  findAll(@Query(new ZodValidationPipe(queryOrdersSchema)) query: QueryOrdersInput) {
-    return this.ordersService.findAll(query)
+  findAll(
+    @Query(new ZodValidationPipe(queryOrdersSchema)) query: QueryOrdersInput,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.ordersService.findAll(user.organizationId, query)
+  }
+
+  // Harus dideklarasikan sebelum ':id', kalau tidak 'daily-counts' tertangkap sebagai id.
+  @Get('daily-counts')
+  @ApiOperation({ summary: 'Jumlah pesanan per tanggal masuk, untuk tampilan kalender' })
+  dailyCounts(
+    @Query(new ZodValidationPipe(queryOrderDailyCountsSchema)) query: QueryOrderDailyCountsInput,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.ordersService.dailyCounts(user.organizationId, query)
   }
 
   @Get(':id')
@@ -59,5 +78,17 @@ export class OrdersController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.ordersService.recordPayment(id, body, user)
+  }
+
+  @Patch(':id/items/:itemId/labor')
+  @Roles(Role.OWNER)
+  @ApiOperation({ summary: 'Atur biaya karyawan & karyawan yang mengerjakan item (OWNER)' })
+  setItemLabor(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Body(new ZodValidationPipe(setItemLaborSchema)) body: SetItemLaborInput,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.ordersService.setItemLabor(id, itemId, body, user)
   }
 }

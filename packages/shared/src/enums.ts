@@ -58,3 +58,25 @@ export const PaymentMethod = {
   CASH: 'CASH',
   TRANSFER: 'TRANSFER',
 } as const satisfies Record<PaymentMethod, PaymentMethod>
+
+export const EXPENSE_CATEGORY_VALUES = [
+  'SUPPLIES',
+  'SALARY',
+  'RENT',
+  'UTILITIES',
+  'EQUIPMENT',
+  'TRANSPORT',
+  'MARKETING',
+  'OTHER',
+] as const
+export type ExpenseCategory = (typeof EXPENSE_CATEGORY_VALUES)[number]
+export const ExpenseCategory = {
+  SUPPLIES: 'SUPPLIES',
+  SALARY: 'SALARY',
+  RENT: 'RENT',
+  UTILITIES: 'UTILITIES',
+  EQUIPMENT: 'EQUIPMENT',
+  TRANSPORT: 'TRANSPORT',
+  MARKETING: 'MARKETING',
+  OTHER: 'OTHER',
+} as const satisfies Record<ExpenseCategory, ExpenseCategory>

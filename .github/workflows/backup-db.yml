@@ -1,0 +1,51 @@
+# Backup database produksi setiap hari, terenkripsi, disimpan sebagai artifact 14 hari.
+# Sekaligus menjaga proyek Supabase free tidak dijeda (dijeda bila 7 hari tanpa aktivitas).
+#
+# Secret repo yang dibutuhkan (Settings › Secrets and variables › Actions):
+#   DATABASE_URL       — connection string Session Pooler Supabase
+#   BACKUP_PASSPHRASE  — kata sandi enkripsi backup (simpan juga di tempat aman!)
+#
+# Pulihkan: unduh artifact › gpg --decrypt backup.dump.gpg > backup.dump
+#           pg_restore --clean --no-owner -d "<DATABASE_URL tujuan>" backup.dump
+name: Backup database
+
+on:
+  schedule:
+    - cron: '0 18 * * *' # 01.00 WIB
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # pg_dump harus versi >= server; versi 18 bisa membackup server Postgres 18 ke bawah.
+      - name: Dump database
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          # Prisma memakai parameter ?schema= yang tidak dikenal pg_dump — buang query string.
+          docker run --rm -e PGURL="${DATABASE_URL%%\?*}" postgres:18-alpine \
+            sh -c 'pg_dump --format=custom --no-owner --no-privileges "$PGURL"' > backup.dump
+          test -s backup.dump
+          ls -lh backup.dump
+
+      # Artifact bisa diunduh siapa pun yang punya akses baca ke repo; berisi data pelanggan,
+      # jadi SELALU dienkripsi — juga kalau repo privat.
+      - name: Enkripsi
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          test -n "$BACKUP_PASSPHRASE"
+          gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 \
+            --passphrase "$BACKUP_PASSPHRASE" -o backup.dump.gpg backup.dump
+          rm backup.dump
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ github.run_id }}
+          path: backup.dump.gpg
+          retention-days: 14

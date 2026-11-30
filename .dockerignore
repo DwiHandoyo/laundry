@@ -1,0 +1,18 @@
+# Hanya yang dibutuhkan image API. Secret (.env) tidak boleh ikut masuk ke image.
+.git
+.github
+.claude
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+docs
+
+# Aplikasi mobile tidak dibutuhkan — kecuali package.json-nya, yang direferensikan lockfile.
+apps/mobile/*
+!apps/mobile/package.json
+
+# Test tidak ikut ke image produksi.
+apps/api/test

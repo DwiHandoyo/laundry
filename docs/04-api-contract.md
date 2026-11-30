@@ -55,27 +55,42 @@ Satu bentuk untuk **semua** error di seluruh API:
 | `ORDER_ALREADY_FINAL` | 422 | Pesanan sudah `COMPLETED` / `CANCELLED` |
 | `PAYMENT_EXCEEDS_TOTAL` | 422 | `paidAmount` akan melebihi `total` |
 | `DISCOUNT_EXCEEDS_SUBTOTAL` | 422 | `discount` lebih besar dari `subtotal` |
+| `USER_EMAIL_TAKEN` | 409 | Email akun sudah terdaftar (unik lintas organisasi) |
+| `USER_PHONE_TAKEN` | 409 | Nomor HP akun sudah dipakai akun lain |
+| `LAST_OWNER` | 422 | Menurunkan atau menonaktifkan pemilik aktif terakhir organisasi |
+| `LOGO_INVALID` | 422 | File logo bukan PNG/JPEG/WebP (dicek dari isi file, bukan Content-Type) |
+| `LOGO_TOO_LARGE` | 413 | Logo lebih dari 512 KB |
+| `PAYLOAD_TOO_LARGE` | 413 | Body request melebihi batas server |
 | `INTERNAL_ERROR` | 500 | Kesalahan tak terduga. `details` tidak pernah membocorkan internal |
 
 ## Otorisasi per endpoint
 
 | Endpoint | `OWNER` | `STAFF` |
 |---|---|---|
-| `POST /auth/login`, `POST /auth/refresh` | publik | publik |
+| `POST /auth/login`, `POST /auth/refresh`, `POST /auth/register` | publik | publik |
 | `GET /auth/me` | ✅ | ✅ |
 | `GET /services` | ✅ | ✅ |
 | `POST /services`, `PATCH /services/:id` | ✅ | ❌ |
 | `GET /customers`, `GET /customers/:id` | ✅ | ✅ |
 | `POST /customers`, `PATCH /customers/:id` | ✅ | ✅ |
-| `GET /orders`, `GET /orders/:id` | ✅ | ✅ |
+| `GET /orders`, `GET /orders/daily-counts`, `GET /orders/:id` | ✅ | ✅ |
 | `POST /orders` | ✅ | ✅ |
 | `POST /orders` dengan `discount > 0` | ✅ | ❌ |
 | `PATCH /orders/:id/status` → `IN_PROGRESS`, `READY`, `COMPLETED` | ✅ | ✅ |
 | `PATCH /orders/:id/status` → `CANCELLED` dari `RECEIVED` | ✅ | ✅ |
 | `PATCH /orders/:id/status` → `CANCELLED` dari `IN_PROGRESS` | ✅ | ❌ |
 | `PATCH /orders/:id/payment` | ✅ | ✅ |
-| `GET /reports/daily-summary` | ✅ | ❌ |
+| `GET /reports/daily-summary`, `GET /reports/profit`, `GET /reports/cashbook`, `GET /reports/cashbook.xlsx` | ✅ | ❌ |
+| `GET /expenses` | ✅ semua | ✅ hanya catatan sendiri |
+| `POST /expenses` | ✅ | ✅ |
+| `PATCH /expenses/:id`, `DELETE /expenses/:id` | ✅ | ❌ |
+| `GET`/`POST /labor-rates`, `DELETE /labor-rates/:id` | ✅ | ❌ |
+| `PATCH /orders/:id/items/:itemId/labor`, `POST /orders` dengan `items[].laborCost`/`workerId` | ✅ | ❌ |
 | `GET /users`, `POST /users`, `PATCH /users/:id` | ✅ | ❌ |
+| `GET /organization`, `GET /organization/logo` | ✅ | ✅ |
+| `PATCH /organization`, `PUT`/`DELETE /organization/logo`, `/organization/bank-accounts*` | ✅ | ❌ |
+
+**Isolasi organisasi.** Setiap pengguna milik tepat satu organisasi, dan semua endpoint di atas hanya bekerja pada data organisasi pengguna tersebut — `organizationId` tidak pernah dikirim client, melainkan dibaca server dari akun yang login. Data organisasi lain yang diakses lewat ID dijawab `404 RESOURCE_NOT_FOUND` (bukan 403), supaya keberadaannya tidak bocor.
 
 ---
 
@@ -98,7 +113,8 @@ Satu bentuk untuk **semua** error di seluruh API:
     "id": "8f14e45f-ceea-4b1f-a1d9-1c8e4e3d2b7a",
     "name": "Budi Santoso",
     "email": "budi@laundry.id",
-    "role": "STAFF"
+    "role": "STAFF",
+    "organization": { "id": "0b6f2c1e-6a7d-4d0a-9f3e-2b1c4d5e6f70", "name": "Laundry Sepatu Bersih" }
   }
 }
 ```
@@ -106,6 +122,22 @@ Satu bentuk untuk **semua** error di seluruh API:
 Error: `INVALID_CREDENTIALS` (401), `ACCOUNT_INACTIVE` (403).
 
 Email yang tidak terdaftar dan password yang salah menghasilkan respons yang **sama persis** — tidak membocorkan email mana yang terdaftar.
+
+### `POST /auth/register` — publik
+
+Pendaftaran mandiri: membuat **organisasi baru**, akun `OWNER` pertamanya, dan 6 layanan awal dalam satu transaksi.
+
+```json
+{
+  "organizationName": "Laundry Sepatu Bersih",
+  "name": "Rina Kartika",
+  "email": "rina@bersih.id",
+  "phone": "081298765432",
+  "password": "rahasia123"
+}
+```
+
+`phone` opsional. **201** — bentuk sama dengan `POST /auth/login`, sehingga client langsung masuk. Error: `USER_EMAIL_TAKEN` (409), `USER_PHONE_TAKEN` (409), `VALIDATION_FAILED` (400).
 
 ### `POST /auth/refresh` — publik
 
@@ -129,6 +161,51 @@ Email yang tidak terdaftar dan password yang salah menghasilkan respons yang **s
   "isActive": true
 }
 ```
+
+---
+
+## Organisasi
+
+Selalu organisasi milik pengguna yang login — tidak ada parameter `organizationId`.
+
+### `GET /organization`
+
+```json
+{
+  "id": "0b6f2c1e-6a7d-4d0a-9f3e-2b1c4d5e6f70",
+  "name": "Laundry Sepatu Bersih",
+  "address": "Jl. Melati No. 1, Bandung",
+  "phone": "+6281211112222",
+  "logoUpdatedAt": "2026-10-17T03:00:00.000Z",
+  "bankAccounts": [
+    { "id": "a1…", "bankName": "BCA", "accountNumber": "1234567890", "accountHolder": "Laundry Sepatu Bersih" }
+  ]
+}
+```
+
+`logoUpdatedAt` bernilai `null` bila belum ada logo, dan berubah setiap logo diganti — client memakainya untuk membuang cache gambar.
+
+### `PATCH /organization` — `OWNER`
+
+Partial update `name`, `address`, `phone` (dinormalkan ke +62). **200** — objek organisasi.
+
+### Logo
+
+| Endpoint | Peran | Keterangan |
+|---|---|---|
+| `GET /organization/logo` | semua | Byte gambar dengan `Content-Type` aslinya; `404` bila belum ada |
+| `PUT /organization/logo` | `OWNER` | `multipart/form-data`, field `file`. PNG/JPEG/WebP, maks 512 KB. **200** — objek organisasi |
+| `DELETE /organization/logo` | `OWNER` | **200** — objek organisasi |
+
+Jenis gambar ditentukan dari byte awal file, bukan dari `Content-Type` kiriman client. Error: `LOGO_INVALID` (422), `LOGO_TOO_LARGE` (413). Logo disimpan di database (tabel terpisah dari `organizations`) — cukup untuk ukuran sekecil ini dan tidak butuh object storage.
+
+### Rekening bank — `OWNER`
+
+| Endpoint | Body | Response |
+|---|---|---|
+| `POST /organization/bank-accounts` | `{ bankName, accountNumber, accountHolder }` | **201** — rekening |
+| `PATCH /organization/bank-accounts/:id` | sebagian field di atas | **200** — rekening |
+| `DELETE /organization/bank-accounts/:id` | — | **204** |
 
 ---
 
@@ -357,6 +434,25 @@ Query:
 
 **Kenapa offset pagination, bukan cursor:** daftar difilter per status dan hampir selalu pendek, dan staff butuh tahu jumlah total ("58 pesanan bulan ini"). Cursor pagination unggul pada feed panjang yang berubah cepat — bukan kasus di sini.
 
+### `GET /orders/daily-counts`
+
+Jumlah pesanan per tanggal masuk, untuk tampilan kalender di mobile.
+
+Query: `from` dan `to` (wajib, `YYYY-MM-DD`, inklusif, batas hari WIB, rentang maksimal 62 hari), `status` dan `search` (opsional, arti sama dengan `GET /orders`).
+
+**200** — hanya tanggal yang memiliki pesanan, urut naik:
+
+```json
+{
+  "data": [
+    { "date": "2026-10-01", "count": 2 },
+    { "date": "2026-10-04", "count": 6 }
+  ]
+}
+```
+
+Filternya dibangun oleh fungsi yang sama dengan `GET /orders`, sehingga angka di kalender selalu cocok dengan daftar yang muncul saat tanggal itu diketuk. Error: `VALIDATION_FAILED` bila `from > to` atau rentang lebih dari 62 hari.
+
 ### `GET /orders/:id`
 
 **200** — bentuk lengkap seperti response `POST /orders`, ditambah `statusHistory`:
@@ -471,7 +567,91 @@ Definisi yang perlu tegas supaya angkanya bisa dipercaya:
 
 **Batas hari mengikuti Asia/Jakarta**, bukan UTC. Tanggal `2026-08-22` berarti rentang `2026-08-21T17:00:00Z` sampai `2026-08-22T17:00:00Z`. Kalau ini dilewatkan, pesanan sore hari akan jatuh ke tanggal yang salah pada laporan.
 
-Pada MVP, `revenue.collected` didekati dari `paidAmount` pesanan yang tersentuh hari itu. Angka yang benar-benar tepat butuh tabel `Payment` — dicatat sebagai keterbatasan yang diketahui, dan diperbaiki bersama fitur payment di [roadmap](07-roadmap.md).
+`revenue.collected` dihitung dari tabel `Payment` (riwayat setiap pembayaran) menurut `paidAt`, di luar pesanan `CANCELLED`. Pembayaran yang tercatat sebelum tabel itu ada dimigrasi sebagai satu pembayaran per pesanan pada `updatedAt`-nya.
+
+### `GET /reports/profit` — `OWNER`
+
+Laba bersih **berbasis kas** untuk rentang `from`..`to` (inklusif, `YYYY-MM-DD`, WIB, maksimal 366 hari): uang yang benar-benar diterima dikurangi pengeluaran yang dicatat.
+
+```
+GET /reports/profit?from=2026-11-01&to=2026-11-30
+```
+
+```json
+{
+  "from": "2026-11-01", "to": "2026-11-30",
+  "income": 4250000, "expense": 1830000, "net": 2420000,
+  "marginPercent": 56.9,
+  "incomeByMethod": { "CASH": 1750000, "TRANSFER": 2500000 },
+  "expenseByCategory": [{ "category": "RENT", "amount": 1500000 }, { "category": "SUPPLIES", "amount": 330000 }],
+  "granularity": "day",
+  "series": [{ "period": "2026-11-01", "income": 120000, "expense": 0 }],
+  "previous": { "from": "2026-10-01", "to": "2026-10-31", "income": 3900000, "expense": 1700000, "net": 2200000 }
+}
+```
+
+| Field | Arti |
+|---|---|
+| `income` | Σ `Payment.amount` dengan `paidAt` di rentang, di luar pesanan `CANCELLED` |
+| `expense` | Σ `Expense.amount` dengan `spentOn` di rentang |
+| `labor` | Σ `OrderItem.laborCost × quantity` dari pesanan `COMPLETED` dengan `completedAt` di rentang |
+| `net` | `income − expense − labor` |
+| `laborByWorker` | Rekap upah per karyawan (`worker: null` = biaya terisi tanpa nama) |
+| `laborMissingItems` | Item dari pesanan selesai di rentang yang `laborCost`-nya masih kosong |
+| `marginPercent` | `net ÷ income × 100`, 1 desimal; `null` bila `income = 0` |
+| `series` | Setiap hari (bila rentang ≤ 62 hari) atau setiap bulan `YYYY-MM`, termasuk yang kosong |
+| `previous` | Periode sepanjang rentang tepat sebelum `from`. Satu bulan kalender penuh dibandingkan dengan bulan kalender sebelumnya |
+
+---
+
+### `GET /reports/cashbook` dan `GET /reports/cashbook.xlsx` — `OWNER`
+
+Query sama dengan `/reports/profit` (`from`, `to`, maks 366 hari). Buku kas berisi setiap uang masuk dan keluar sebagai baris, dengan aturan yang **sama persis** dengan laporan laba, sehingga `net` buku kas selalu sama dengan `net` laba bersih:
+
+| `source` | Arah | Tanggal |
+|---|---|---|
+| `PAYMENT` | `IN` | `paidAt` (di luar pesanan `CANCELLED`) |
+| `EXPENSE` | `OUT` | `spentOn` |
+| `LABOR` | `OUT` | `completedAt` pesanan `COMPLETED`, satu baris per item yang `laborCost`-nya terisi |
+
+Response JSON: `{ from, to, totalIn, totalOut, net, entries: CashbookEntry[] }`, urut tanggal naik.
+
+Versi `.xlsx` (`Content-Disposition: attachment; filename="Buku-Kas_<from>_<to>.xlsx"`) berisi dua sheet:
+- **Buku Kas**: Tanggal, Jenis, Kategori, Keterangan, No. Pesanan, Metode, Oleh, Masuk, Keluar, Saldo. Saldo dan baris Total berupa **rumus Excel** (dengan nilai tersimpan), jadi tetap benar kalau baris diubah. Header dibekukan dan ada filter.
+- **Ringkasan**: angka yang sama dengan `/reports/profit` — uang masuk, pengeluaran, upah, laba bersih, margin, rincian per metode, kategori, dan karyawan.
+
+## Biaya karyawan per sepatu — `OWNER`
+
+Pilihan dropdown dikelola lewat `GET /labor-rates`, `POST /labor-rates` (`{ "amount": 17500 }`, duplikat → `409 LABOR_RATE_TAKEN`), dan `DELETE /labor-rates/:id`. Organisasi baru mendapat 10.000, 12.500, dan 15.000.
+
+Setiap item pesanan menyimpan **nominalnya sendiri** (`laborCost`, per satuan) dan `workerId` (akun dari Kelola Staff), jadi mengubah daftar pilihan tidak mengubah pesanan lama. Nilainya diisi:
+
+- saat `POST /orders` lewat `items[].laborCost` dan `items[].workerId` — hanya OWNER, staff → `403 FORBIDDEN_ROLE`;
+- atau belakangan lewat `PATCH /orders/:id/items/:itemId/labor` dengan `{ "laborCost": 12500 | null, "workerId": "<uuid>" | null }`. Boleh setelah pesanan selesai; pesanan `CANCELLED` → `422 ORDER_ALREADY_FINAL`.
+
+`laborCost` dan `worker` pada item **hanya dikirim ke OWNER** — response untuk staff tidak memuat field-nya sama sekali.
+
+---
+
+## Expenses
+
+Kategori tetap: `SUPPLIES`, `SALARY`, `RENT`, `UTILITIES`, `EQUIPMENT`, `TRANSPORT`, `MARKETING`, `OTHER`.
+
+### `GET /expenses`
+
+Query: `from`, `to` (`YYYY-MM-DD`, inklusif), `category`, `page`, `limit` (maks 100, default 50). Diurutkan `spentOn` terbaru. `STAFF` hanya menerima catatan yang ia buat sendiri. Response berbentuk `Paginated<Expense>` ditambah `totalAmount` — jumlah seluruh hasil filter, bukan hanya halaman ini.
+
+### `POST /expenses`
+
+```json
+{ "category": "SUPPLIES", "amount": 45000, "spentOn": "2026-11-29", "description": "Sabun & sikat" }
+```
+
+`amount` ≥ 1. `spentOn` adalah tanggal uang dikeluarkan dan tidak boleh di masa depan (WIB) → `400 VALIDATION_FAILED`.
+
+### `PATCH /expenses/:id`, `DELETE /expenses/:id` — `OWNER`
+
+Field `PATCH` sama dengan `POST`, semuanya opsional; `description: null` mengosongkan keterangan. `DELETE` menjawab `204`.
 
 ---
 

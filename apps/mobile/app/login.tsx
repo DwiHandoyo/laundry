@@ -36,6 +36,9 @@ export default function LoginScreen() {
       <Button mode="contained" loading={loading} disabled={loading || !email || !password} onPress={submit}>
         {id.auth.login}
       </Button>
+      <Button style={styles.input} onPress={() => router.push('/register')} disabled={loading}>
+        {id.auth.noAccount}
+      </Button>
     </View>
   )
 }

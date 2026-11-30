@@ -23,12 +23,17 @@ export function toServiceResponse(s: Service): ServiceResponse {
   }
 }
 
+/**
+ * Setiap query difilter `organizationId`. Layanan milik organisasi lain dijawab
+ * RESOURCE_NOT_FOUND — bukan FORBIDDEN — supaya keberadaannya tidak bocor.
+ */
 @Injectable()
 export class ServicesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll(query: QueryServicesInput): Promise<{ data: ServiceResponse[] }> {
+  async findAll(organizationId: string, query: QueryServicesInput): Promise<{ data: ServiceResponse[] }> {
     const where: Prisma.ServiceWhereInput = {
+      organizationId,
       isActive: query.isActive,
       ...(query.category ? { category: query.category } : {}),
       ...(query.search
@@ -48,18 +53,21 @@ export class ServicesService {
     return { data: services.map(toServiceResponse) }
   }
 
-  async findOne(id: string): Promise<ServiceResponse> {
-    const service = await this.prisma.service.findUnique({ where: { id } })
+  async findOne(organizationId: string, id: string): Promise<ServiceResponse> {
+    const service = await this.prisma.service.findFirst({ where: { id, organizationId } })
     if (!service) throw new AppException('RESOURCE_NOT_FOUND')
     return toServiceResponse(service)
   }
 
-  async create(input: CreateServiceInput): Promise<ServiceResponse> {
-    const existing = await this.prisma.service.findUnique({ where: { code: input.code } })
+  async create(organizationId: string, input: CreateServiceInput): Promise<ServiceResponse> {
+    const existing = await this.prisma.service.findUnique({
+      where: { organizationId_code: { organizationId, code: input.code } },
+    })
     if (existing) throw new AppException('SERVICE_CODE_TAKEN', { code: input.code })
 
     const service = await this.prisma.service.create({
       data: {
+        organizationId,
         code: input.code,
         name: input.name,
         category: input.category,
@@ -77,8 +85,12 @@ export class ServicesService {
    * Mengubah `price` TIDAK memengaruhi pesanan yang sudah ada, karena OrderItem
    * menyimpan snapshot harga saat pesanan dibuat.
    */
-  async update(id: string, input: UpdateServiceInput): Promise<ServiceResponse> {
-    const existing = await this.prisma.service.findUnique({ where: { id } })
+  async update(
+    organizationId: string,
+    id: string,
+    input: UpdateServiceInput,
+  ): Promise<ServiceResponse> {
+    const existing = await this.prisma.service.findFirst({ where: { id, organizationId } })
     if (!existing) throw new AppException('RESOURCE_NOT_FOUND')
 
     const service = await this.prisma.service.update({

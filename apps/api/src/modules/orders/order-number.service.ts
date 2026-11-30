@@ -17,14 +17,19 @@ export class OrderNumberService {
    * Harus dipanggil di dalam transaksi yang sama dengan pembuatan Order,
    * supaya nomor tidak terbuang kalau langkah berikutnya gagal.
    */
-  async next(tx: Prisma.TransactionClient, now: Date = new Date()): Promise<string> {
+  async next(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    now: Date = new Date(),
+  ): Promise<string> {
     const timeZone = this.config.getOrThrow<string>('APP_TIMEZONE')
     const dateKey = zonedDateKey(now, timeZone)
 
+    // Urutan terpisah per organisasi: tiap usaha mulai dari 001 setiap harinya.
     const rows = await tx.$queryRaw<Array<{ lastNumber: number }>>`
-      INSERT INTO "order_sequences" ("date", "lastNumber")
-      VALUES (${dateKey}, 1)
-      ON CONFLICT ("date")
+      INSERT INTO "order_sequences" ("organizationId", "date", "lastNumber")
+      VALUES (${organizationId}::uuid, ${dateKey}, 1)
+      ON CONFLICT ("organizationId", "date")
       DO UPDATE SET "lastNumber" = "order_sequences"."lastNumber" + 1
       RETURNING "lastNumber"
     `

@@ -6,6 +6,11 @@ export interface AuthUser {
   email: string
   name: string
   role: Role
+  /**
+   * Tenant pengguna. Dibaca dari database di setiap request (lihat JwtStrategy),
+   * bukan dari token — sehingga SEMUA query data wajib memakai nilai ini sebagai filter.
+   */
+  organizationId: string
 }
 
 /**

@@ -44,59 +44,134 @@ enum PaymentMethod {
   TRANSFER
 }
 
+enum ExpenseCategory {
+  SUPPLIES
+  SALARY
+  RENT
+  UTILITIES
+  EQUIPMENT
+  TRANSPORT
+  MARKETING
+  OTHER
+}
+
+/// Satu usaha laundry (tenant). Semua data operasional dimiliki tepat satu organisasi.
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  address   String?
+  phone     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users          User[]
+  customers      Customer[]
+  services       Service[]
+  orders         Order[]
+  orderSequences OrderSequence[]
+  bankAccounts   OrganizationBankAccount[]
+  logo           OrganizationLogo?
+  payments       Payment[]
+  expenses       Expense[]
+  laborRates     LaborRate[]
+
+  @@map("organizations")
+}
+
+model OrganizationBankAccount {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  bankName       String
+  accountNumber  String
+  accountHolder  String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("organization_bank_accounts")
+}
+
+/// Dipisah dari Organization supaya byte gambar tidak ikut terbaca di setiap query organisasi.
+model OrganizationLogo {
+  organizationId String   @id @db.Uuid
+  data           Bytes
+  mimeType       String
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("organization_logos")
+}
+
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  name         String
-  email        String   @unique
-  phone        String?  @unique
-  passwordHash String
-  role         Role     @default(STAFF)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  name           String
+  email          String   @unique
+  phone          String?  @unique
+  passwordHash   String
+  role           Role     @default(STAFF)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  createdOrders Order[]              @relation("OrderCreatedBy")
-  statusChanges OrderStatusHistory[]
+  organization     Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdOrders    Order[]              @relation("OrderCreatedBy")
+  statusChanges    OrderStatusHistory[]
+  receivedPayments Payment[]
+  createdExpenses  Expense[]
+  workedItems      OrderItem[]          @relation("OrderItemWorker")
 
+  @@index([organizationId])
   @@map("users")
 }
 
 model Customer {
-  id        String   @id @default(uuid()) @db.Uuid
-  name      String
-  phone     String   @unique
-  notes     String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  name           String
+  phone          String
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  orders Order[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  orders       Order[]
 
-  @@index([name])
+  // Nomor HP unik per organisasi — dua usaha boleh punya pelanggan dengan nomor yang sama.
+  @@unique([organizationId, phone])
+  @@index([organizationId, name])
   @@map("customers")
 }
 
 model Service {
-  id            String          @id @default(uuid()) @db.Uuid
-  code          String          @unique
-  name          String
-  category      ServiceCategory
-  unit          ServiceUnit     @default(PAIR)
-  price         Int
-  estimatedDays Int             @default(3)
-  description   String?
-  isActive      Boolean         @default(true)
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  code           String
+  name           String
+  category       ServiceCategory
+  unit           ServiceUnit     @default(PAIR)
+  price          Int
+  estimatedDays  Int             @default(3)
+  description    String?
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
-  orderItems OrderItem[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  orderItems   OrderItem[]
 
-  @@index([isActive, category])
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive, category])
   @@map("services")
 }
 
 model Order {
   id              String         @id @default(uuid()) @db.Uuid
-  orderNumber     String         @unique
+  organizationId  String         @db.Uuid
+  orderNumber     String
   customerId      String         @db.Uuid
   createdById     String         @db.Uuid
   status          OrderStatus    @default(RECEIVED)
@@ -115,15 +190,18 @@ model Order {
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
+  organization  Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   customer      Customer             @relation(fields: [customerId], references: [id], onDelete: Restrict)
   createdBy     User                 @relation("OrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   items         OrderItem[]
   statusHistory OrderStatusHistory[]
+  payments      Payment[]
 
-  @@index([status, createdAt(sort: Desc)])
+  // Nomor pesanan berurutan per organisasi per hari, jadi unik per organisasi.
+  @@unique([organizationId, orderNumber])
+  @@index([organizationId, status, createdAt(sort: Desc)])
+  @@index([organizationId, receivedAt(sort: Desc)])
   @@index([customerId])
-  @@index([createdAt(sort: Desc)])
-  @@index([receivedAt(sort: Desc)])
   @@map("orders")
 }
 
@@ -137,10 +215,14 @@ model OrderItem {
   quantity    Int
   subtotal    Int
   notes       String?
+  /// Biaya karyawan per satuan (snapshot nominal, bukan FK ke LaborRate) — diisi pemilik.
+  laborCost   Int?
+  workerId    String?     @db.Uuid
   createdAt   DateTime    @default(now())
 
   order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   service Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  worker  User?   @relation("OrderItemWorker", fields: [workerId], references: [id], onDelete: Restrict)
 
   @@index([orderId])
   @@index([serviceId])
@@ -163,9 +245,65 @@ model OrderStatusHistory {
   @@map("order_status_history")
 }
 
-model OrderSequence {
-  date       String @id
-  lastNumber Int    @default(0)
+/// Riwayat setiap pembayaran. Order.paidAmount tetap disimpan sebagai jumlah berjalan
+/// (selalu = SUM(amount) per pesanan), tabel ini yang menjawab "kapan uangnya diterima".
+model Payment {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  orderId        String        @db.Uuid
+  amount         Int
+  method         PaymentMethod
+  receivedById   String        @db.Uuid
+  paidAt         DateTime      @default(now())
 
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  order        Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  receivedBy   User         @relation(fields: [receivedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, paidAt])
+  @@index([orderId])
+  @@map("payments")
+}
+
+model Expense {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  category       ExpenseCategory
+  amount         Int
+  /// Tanggal kalender (WIB) uang dikeluarkan — tanpa jam, jadi tidak ada pergeseran zona waktu.
+  spentOn        DateTime        @db.Date
+  description    String?
+  createdById    String          @db.Uuid
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, spentOn(sort: Desc)])
+  @@map("expenses")
+}
+
+/// Pilihan dropdown biaya karyawan per sepatu. Menghapus pilihan tidak mengubah item lama.
+model LaborRate {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  amount         Int
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, amount])
+  @@map("labor_rates")
+}
+
+model OrderSequence {
+  organizationId String @db.Uuid
+  date           String
+  lastNumber     Int    @default(0)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, date])
   @@map("order_sequences")
 }
