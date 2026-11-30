@@ -8,7 +8,7 @@ import type {
 } from '@laundry/shared'
 
 export const id = {
-  app: { name: 'Laundry Outlet' },
+  app: { name: 'Kuai' },
   auth: {
     subtitle: 'Masuk untuk mengelola operasional outlet.',
     email: 'Email',
