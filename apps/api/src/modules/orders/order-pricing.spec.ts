@@ -59,6 +59,8 @@ describe('calculateOrderTotals — invariant #2: total = subtotal - discount', (
     expect(calculateOrderTotals(items, 0)).toEqual({
       subtotal: 220_000,
       discount: 0,
+      voucherCount: 0,
+      voucherDiscount: 0,
       total: 220_000,
     })
   })
@@ -67,6 +69,8 @@ describe('calculateOrderTotals — invariant #2: total = subtotal - discount', (
     expect(calculateOrderTotals(items, 20_000)).toEqual({
       subtotal: 220_000,
       discount: 20_000,
+      voucherCount: 0,
+      voucherDiscount: 0,
       total: 200_000,
     })
   })
@@ -99,9 +103,42 @@ describe('derivePaymentStatus — invariant #7, diuji pada tiga batas', () => {
     expect(derivePaymentStatus(120_000, 120_000)).toBe(PaymentStatus.PAID)
   })
 
-  it('pesanan bertotal 0 langsung PAID saat dibayar', () => {
-    expect(derivePaymentStatus(0, 0)).toBe(PaymentStatus.UNPAID)
-    expect(derivePaymentStatus(1, 0)).toBe(PaymentStatus.PAID)
+  it('pesanan bertotal 0 langsung PAID (tidak ada yang bisa dibayar)', () => {
+    expect(derivePaymentStatus(0, 0)).toBe(PaymentStatus.PAID)
+  })
+})
+
+describe('buildOrderItems — pasang gratis kartu stempel', () => {
+  it('pasang gratis tidak ditagih', () => {
+    const items = buildOrderItems([{ serviceId: repaint.id, quantity: 3, freeQuantity: 1 }], [repaint])
+    expect(items[0]).toMatchObject({ quantity: 3, freeQuantity: 1, subtotal: 300_000 })
+  })
+
+  it('tanpa freeQuantity = 0 gratis', () => {
+    const items = buildOrderItems([{ serviceId: wash.id, quantity: 2 }], [wash])
+    expect(items[0].freeQuantity).toBe(0)
+  })
+})
+
+describe('calculateOrderTotals — voucher kartu stempel', () => {
+  const items = buildOrderItems([{ serviceId: wash.id, quantity: 2 }], [wash])
+
+  it('voucher dipotong setelah diskon', () => {
+    expect(calculateOrderTotals(items, 10_000, 1)).toEqual({
+      subtotal: 70_000,
+      discount: 10_000,
+      voucherCount: 1,
+      voucherDiscount: 50_000,
+      total: 10_000,
+    })
+  })
+
+  it('voucher tidak membuat total negatif', () => {
+    expect(calculateOrderTotals(items, 30_000, 1)).toMatchObject({ voucherDiscount: 40_000, total: 0 })
+  })
+
+  it('voucher ditolak bila tidak ada tagihan yang bisa dipotong', () => {
+    expect(() => calculateOrderTotals(items, 70_000, 1)).toThrow(AppException)
   })
 })
 

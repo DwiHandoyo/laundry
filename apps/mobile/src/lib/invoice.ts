@@ -1,3 +1,5 @@
+import { formatCardCode } from '@laundry/shared'
+import { cardPageOrigin, cardUrl } from '@/lib/cardLink'
 import type { OrderResponse, OrganizationResponse } from '@laundry/shared'
 import { formatRupiah, formatTanggal } from './format'
 import { id, paymentMethodLabel, paymentStatusLabel, serviceUnitLabel } from './i18n'
@@ -48,6 +50,7 @@ export function buildInvoiceHtml(
         <tr>
           <td>
             <div class="item-name">${escapeHtml(item.serviceName)}</div>
+            ${item.freeQuantity > 0 ? `<div class="small free">${escapeHtml(id.loyalty.freeLine(item.freeQuantity))}</div>` : ''}
             ${item.notes ? `<div class="muted small">${multiline(item.notes)}</div>` : ''}
           </td>
           <td class="num">${item.quantity} ${escapeHtml(serviceUnitLabel(item.serviceUnit))}</td>
@@ -109,6 +112,9 @@ export function buildInvoiceHtml(
   .muted { color: #666; }
   .small { font-size: 11px; }
   .notes { margin-top: 16px; }
+  .loyalty { margin-top: 16px; padding: 10px 12px; border: 1px dashed #90A4AE; border-radius: 8px; }
+  .loyalty .stamps { margin-left: 8px; letter-spacing: 2px; color: #1565C0; }
+  .free { color: #1B5E20; }
   .footer { margin-top: 24px; text-align: center; color: #666; font-size: 11px; }
   .stamp { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%) rotate(-20deg); font-size: 64px; font-weight: 800; color: rgba(183, 28, 28, .18); border: 6px solid rgba(183, 28, 28, .18); padding: 8px 24px; border-radius: 12px; pointer-events: none; }
 </style>
@@ -155,11 +161,30 @@ export function buildInvoiceHtml(
   <table class="totals">
     <tr><td>${t.subtotal}</td><td class="num">${formatRupiah(order.subtotal)}</td></tr>
     ${order.discount > 0 ? `<tr><td>${t.discount}</td><td class="num">-${formatRupiah(order.discount)}</td></tr>` : ''}
+    ${order.voucherDiscount > 0 ? `<tr><td>${escapeHtml(id.loyalty.voucherLine(order.voucherCount))}</td><td class="num free">-${formatRupiah(order.voucherDiscount)}</td></tr>` : ''}
     <tr class="grand"><td>${t.total}</td><td class="num">${formatRupiah(order.total)}</td></tr>
     <tr><td>${t.paid}${order.paymentMethod ? ` (${escapeHtml(paymentMethodLabel(order.paymentMethod))})` : ''}</td><td class="num">${formatRupiah(order.paidAmount)}</td></tr>
     <tr><td><strong>${t.remaining}</strong></td><td class="num"><strong>${formatRupiah(remaining)}</strong></td></tr>
     <tr><td></td><td class="num"><span class="status" style="background:${statusColor[order.paymentStatus]}">${escapeHtml(paymentStatusLabel(order.paymentStatus).toUpperCase())}</span></td></tr>
   </table>
+
+  ${
+    order.loyalty && !cancelled
+      ? `<div class="loyalty">
+    <div><strong>${escapeHtml(id.loyalty.invoiceStatus(order.loyalty.stamps, order.loyalty.target))}</strong>
+      <span class="stamps">${'●'.repeat(order.loyalty.stamps)}${'○'.repeat(order.loyalty.target - order.loyalty.stamps)}</span></div>
+    ${order.loyalty.rewardsAvailable > 0 ? `<div class="free">${escapeHtml(id.loyalty.invoiceAvailable(order.loyalty.rewardsAvailable))}</div>` : ''}
+    <div class="muted small">${escapeHtml(id.loyalty.rule(order.loyalty.target, order.loyalty.freeServiceName, formatRupiah(order.loyalty.voucherValue)))}</div>
+    ${
+      order.customerCardCode
+        ? `<div class="small" style="margin-top:6px">${escapeHtml(id.loyalty.invoiceLink)}<br>
+      <strong>${escapeHtml(cardUrl(order.customerCardCode))}</strong><br>
+      <span class="muted">${escapeHtml(id.loyalty.invoiceCode(`${cardPageOrigin}/kartu`, formatCardCode(order.customerCardCode)))}</span></div>`
+        : ''
+    }
+  </div>`
+      : ''
+  }
 
   ${order.notes ? `<div class="notes"><div class="label">${t.notes}</div><div>${multiline(order.notes)}</div></div>` : ''}
 

@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { ActivityIndicator, Button, Card, HelperText, IconButton, List, Searchbar, Text, TextInput } from 'react-native-paper'
 import { useRouter } from 'expo-router'
-import type { CustomerResponse, ServiceResponse } from '@laundry/shared'
+import { LOYALTY_SERVICE_CODE, voucherDiscountFor, type CustomerResponse, type ServiceResponse } from '@laundry/shared'
 import { FormModal } from '@/components/FormModal'
 import { LaborPicker, type LaborValue } from '@/components/LaborPicker'
+import { LoyaltyCard } from '@/components/LoyaltyCard'
 import { ScreenHeader } from '@/components/ScreenHeader'
-import { useCustomers } from '@/hooks/useCustomers'
+import { useCustomer, useCustomers } from '@/hooks/useCustomers'
 import { useDebounced } from '@/hooks/useDebounced'
 import { useLaborRates } from '@/hooks/useLabor'
 import { useCreateOrder } from '@/hooks/useOrders'
@@ -17,7 +18,7 @@ import { formatRupiah, parseAmount } from '@/lib/format'
 import { id, serviceUnitLabel } from '@/lib/i18n'
 import { useAuthStore } from '@/store/auth'
 
-type DraftItem = { service: ServiceResponse; quantity: number } & LaborValue
+type DraftItem = { service: ServiceResponse; quantity: number; freeQuantity: number } & LaborValue
 type CustomerMode = 'search' | 'new'
 
 export default function NewOrderScreen() {
@@ -44,9 +45,28 @@ export default function NewOrderScreen() {
   const [notes, setNotes] = useState('')
   const [error, setError] = useState('')
 
-  const subtotal = useMemo(() => items.reduce((sum, item) => sum + item.service.price * item.quantity, 0), [items])
+  // Kartu stempel hanya untuk pelanggan yang sudah ada; pelanggan baru belum punya stempel.
+  const customerDetail = useCustomer(mode === 'search' && selected ? selected.id : '')
+  const loyalty = mode === 'search' && selected ? customerDetail.data?.loyalty ?? null : null
+  const rewardsAvailable = loyalty?.rewardsAvailable ?? 0
+  const [voucherCount, setVoucherCount] = useState(0)
+  // Tiap pasang gratis dan tiap voucher memakai 1 hadiah.
+  const rewardsUsed = items.reduce((sum, item) => sum + item.freeQuantity, 0) + voucherCount
+
+  // Ganti pelanggan = hadiah pelanggan sebelumnya tidak berlaku lagi.
+  useEffect(() => {
+    setItems((current) => current.map((item) => (item.freeQuantity ? { ...item, freeQuantity: 0 } : item)))
+    setVoucherCount(0)
+  }, [selected?.id, mode])
+
+  const subtotal = useMemo(
+    () => items.reduce((sum, item) => sum + item.service.price * (item.quantity - item.freeQuantity), 0),
+    [items],
+  )
   const discountValue = Math.min(parseAmount(discount), subtotal)
-  const total = subtotal - discountValue
+  const voucherValue = loyalty?.voucherValue ?? 0
+  const voucherDiscount = voucherDiscountFor(voucherCount, subtotal - discountValue)
+  const total = subtotal - discountValue - voucherDiscount
 
   const customerReady = mode === 'search' ? selected !== null : name.trim() !== '' && phone.trim() !== ''
   const canSave = customerReady && items.length > 0 && !createOrder.isPending
@@ -57,7 +77,7 @@ export default function NewOrderScreen() {
       if (found) {
         return current.map((item) => (item.service.id === service.id ? { ...item, quantity: item.quantity + 1 } : item))
       }
-      return [...current, { service, quantity: 1, laborCost: null, workerId: null }]
+      return [...current, { service, quantity: 1, freeQuantity: 0, laborCost: null, workerId: null }]
     })
     setPickerOpen(false)
   }
@@ -71,7 +91,17 @@ export default function NewOrderScreen() {
       current.flatMap((item) => {
         if (item.service.id !== serviceId) return [item]
         const quantity = Math.min(item.quantity + delta, 999)
-        return quantity < 1 ? [] : [{ ...item, quantity }]
+        return quantity < 1 ? [] : [{ ...item, quantity, freeQuantity: Math.min(item.freeQuantity, quantity) }]
+      }),
+    )
+  }
+
+  const changeFree = (serviceId: string, delta: number) => {
+    setItems((current) =>
+      current.map((item) => {
+        if (item.service.id !== serviceId) return item
+        const maxFree = Math.min(item.quantity, rewardsAvailable - (rewardsUsed - item.freeQuantity))
+        return { ...item, freeQuantity: Math.max(0, Math.min(item.freeQuantity + delta, maxFree)) }
       }),
     )
   }
@@ -86,9 +116,12 @@ export default function NewOrderScreen() {
         items: items.map((item) => ({
           serviceId: item.service.id,
           quantity: item.quantity,
+          ...(item.freeQuantity > 0 ? { freeQuantity: item.freeQuantity } : {}),
           ...(isOwner ? { laborCost: item.laborCost, workerId: item.workerId } : {}),
         })),
         discount: isOwner ? discountValue : 0,
+        // Voucher yang tidak memotong apa pun tidak dikirim, supaya hadiah tidak terbuang.
+        ...(voucherDiscount > 0 ? { voucherCount } : {}),
         notes: notes.trim() || null,
       })
       router.replace(`/orders/${order.id}`)
@@ -134,6 +167,8 @@ export default function NewOrderScreen() {
           </>
         )}
 
+        {loyalty && <LoyaltyCard loyalty={loyalty} compact />}
+
         <Text variant="titleMedium">{id.order.services}</Text>
         {items.length === 0 && <Text style={styles.muted}>{id.order.noServices}</Text>}
         {items.map((item) => (
@@ -144,7 +179,10 @@ export default function NewOrderScreen() {
                 <Text variant="bodySmall" style={styles.muted}>
                   {formatRupiah(item.service.price)} / {serviceUnitLabel(item.service.unit)}
                 </Text>
-                <Text variant="bodyMedium">{formatRupiah(item.service.price * item.quantity)}</Text>
+                <Text variant="bodyMedium">{formatRupiah(item.service.price * (item.quantity - item.freeQuantity))}</Text>
+                {item.freeQuantity > 0 && (
+                  <Text variant="bodySmall" style={styles.free}>{id.loyalty.freeLine(item.freeQuantity)}</Text>
+                )}
               </View>
               <View style={styles.stepper}>
                 <IconButton icon={item.quantity === 1 ? 'trash-can-outline' : 'minus'} onPress={() => changeQuantity(item.service.id, -1)} />
@@ -152,6 +190,20 @@ export default function NewOrderScreen() {
                 <IconButton icon="plus" onPress={() => changeQuantity(item.service.id, 1)} />
               </View>
             </Card.Content>
+            {item.service.code === LOYALTY_SERVICE_CODE && rewardsAvailable > 0 && (
+              <Card.Content style={styles.freeRow}>
+                <Text variant="bodyMedium" style={styles.itemInfo}>{id.loyalty.useFreeItem}</Text>
+                <View style={styles.stepper}>
+                  <IconButton icon="minus" disabled={item.freeQuantity === 0} onPress={() => changeFree(item.service.id, -1)} />
+                  <Text variant="titleMedium">{item.freeQuantity}</Text>
+                  <IconButton
+                    icon="plus"
+                    disabled={item.freeQuantity >= item.quantity || rewardsUsed >= rewardsAvailable}
+                    onPress={() => changeFree(item.service.id, 1)}
+                  />
+                </View>
+              </Card.Content>
+            )}
             {isOwner && (
               <Card.Content style={styles.labor}>
                 <LaborPicker
@@ -169,6 +221,31 @@ export default function NewOrderScreen() {
         {isOwner && (
           <TextInput label={id.order.discount} value={discount} onChangeText={setDiscount} keyboardType="number-pad" />
         )}
+        {loyalty && rewardsAvailable > 0 && (
+          <Card mode="outlined">
+            <Card.Title title={id.loyalty.redeemTitle(rewardsAvailable - rewardsUsed)} />
+            <Card.Content style={styles.summary}>
+              {loyalty.freeServiceName && (
+                <Text variant="bodySmall" style={styles.muted}>{id.loyalty.useFree(loyalty.freeServiceName)}</Text>
+              )}
+              <View style={styles.freeRow}>
+                <Text variant="bodyMedium" style={styles.itemInfo}>{id.loyalty.useVoucher(formatRupiah(voucherValue))}</Text>
+                <View style={styles.stepper}>
+                  <IconButton icon="minus" disabled={voucherCount === 0} onPress={() => setVoucherCount((c) => Math.max(0, c - 1))} />
+                  <Text variant="titleMedium">{voucherCount}</Text>
+                  <IconButton
+                    icon="plus"
+                    disabled={rewardsUsed >= rewardsAvailable || subtotal - discountValue - voucherCount * voucherValue <= 0}
+                    onPress={() => setVoucherCount((c) => c + 1)}
+                  />
+                </View>
+              </View>
+              {voucherCount > 0 && voucherDiscount < voucherCount * voucherValue && (
+                <Text variant="bodySmall" style={styles.muted}>{id.loyalty.voucherCapped}</Text>
+              )}
+            </Card.Content>
+          </Card>
+        )}
         <TextInput label={`${id.order.notesLabel} (${id.common.optional})`} value={notes} onChangeText={setNotes} multiline />
 
         <Card>
@@ -176,6 +253,12 @@ export default function NewOrderScreen() {
             <View style={styles.summaryRow}><Text>{id.order.subtotal}</Text><Text>{formatRupiah(subtotal)}</Text></View>
             {discountValue > 0 && (
               <View style={styles.summaryRow}><Text>{id.order.discountLabel}</Text><Text>-{formatRupiah(discountValue)}</Text></View>
+            )}
+            {voucherDiscount > 0 && (
+              <View style={styles.summaryRow}>
+                <Text style={styles.free}>{id.loyalty.voucherLine(voucherCount)}</Text>
+                <Text style={styles.free}>-{formatRupiah(voucherDiscount)}</Text>
+              </View>
             )}
             <View style={styles.summaryRow}>
               <Text variant="titleMedium">{id.order.totalLabel}</Text>
@@ -213,6 +296,8 @@ const styles = StyleSheet.create({
   itemInfo: { flex: 1, gap: 2 },
   stepper: { flexDirection: 'row', alignItems: 'center' },
   labor: { paddingTop: 8 },
+  freeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  free: { color: '#1B5E20' },
   summary: { gap: 6 },
   summaryRow: { flexDirection: 'row', justifyContent: 'space-between' },
 })

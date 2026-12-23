@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { Prisma } from '@prisma/client'
 import {
+  LOYALTY_SERVICE_CODE,
   OrderStatus,
   Role,
   type CreateOrderInput,
@@ -21,6 +22,7 @@ import { AppException } from '../../common/exceptions/app.exception'
 import { zonedDateString, zonedDayRange } from '../../common/utils/date'
 import { normalizePhone } from '../../common/utils/phone'
 import { PrismaService } from '../../prisma/prisma.service'
+import { LoyaltyService } from '../loyalty/loyalty.service'
 import { OrderNumberService } from './order-number.service'
 import {
   assertAllServicesActive,
@@ -44,6 +46,7 @@ export class OrdersService {
     private readonly prisma: PrismaService,
     private readonly orderNumberService: OrderNumberService,
     private readonly config: ConfigService,
+    private readonly loyalty: LoyaltyService,
   ) {}
 
   /**
@@ -71,6 +74,7 @@ export class OrdersService {
       })
       assertAllServicesFound(services, dto.items)
       assertAllServicesActive(services)
+      await this.assertLoyaltyRedemption(tx, organizationId, customerId, dto, services)
 
       await this.assertWorkersInOrganization(
         tx,
@@ -84,7 +88,7 @@ export class OrdersService {
         laborCost: dto.items[index].laborCost ?? null,
         workerId: dto.items[index].workerId ?? null,
       }))
-      const totals = calculateOrderTotals(items, dto.discount)
+      const totals = calculateOrderTotals(items, dto.discount, dto.voucherCount ?? 0)
       const receivedAt = new Date()
       const estimatedDoneAt = calculateEstimatedDoneAt(services, receivedAt)
 
@@ -97,8 +101,11 @@ export class OrdersService {
           customerId,
           createdById: currentUser.id,
           status: OrderStatus.RECEIVED,
+          paymentStatus: derivePaymentStatus(0, totals.total),
           subtotal: totals.subtotal,
           discount: totals.discount,
+          voucherCount: totals.voucherCount,
+          voucherDiscount: totals.voucherDiscount,
           total: totals.total,
           notes: dto.notes ?? null,
           receivedAt,
@@ -222,7 +229,11 @@ export class OrdersService {
       include: ORDER_FULL_INCLUDE,
     })
     if (!order) throw new AppException('RESOURCE_NOT_FOUND')
-    return toOrderResponse(order, currentUser.role)
+    const [loyalty, customerCardCode] = await Promise.all([
+      this.loyalty.statusFor(currentUser.organizationId, order.customerId),
+      this.loyalty.ensureCardCode(currentUser.organizationId, order.customerId),
+    ])
+    return { ...toOrderResponse(order, currentUser.role), loyalty, customerCardCode }
   }
 
   /** Ubah Order dan tulis OrderStatusHistory tidak boleh terpisah. */
@@ -382,6 +393,38 @@ export class OrdersService {
     )
     for (const { itemId, workerId } of itemWorkers) {
       await tx.orderItem.update({ where: { id: itemId }, data: { workerId } })
+    }
+  }
+
+  /**
+   * Hadiah kartu stempel: tiap pasang Deep Clean gratis dan tiap voucher memakai 1 hadiah.
+   * Total yang diminta tidak boleh melebihi hadiah pelanggan. Baris pelanggan dikunci dulu
+   * supaya hadiah yang sama tidak terpakai dua kali oleh pesanan bersamaan.
+   */
+  private async assertLoyaltyRedemption(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    customerId: string,
+    dto: CreateOrderInput,
+    services: Array<{ id: string; code: string }>,
+  ): Promise<void> {
+    const { items } = dto
+    const requested =
+      items.reduce((sum, i) => sum + (i.freeQuantity ?? 0), 0) + (dto.voucherCount ?? 0)
+    if (requested === 0) return
+
+    const eligible = new Set(
+      services.filter((s) => s.code === LOYALTY_SERVICE_CODE).map((s) => s.id),
+    )
+    if (items.some((i) => (i.freeQuantity ?? 0) > 0 && !eligible.has(i.serviceId))) {
+      throw new AppException('LOYALTY_NOT_ELIGIBLE')
+    }
+
+    await this.loyalty.lockCustomer(tx, customerId)
+    const status = await this.loyalty.statusFor(organizationId, customerId, tx)
+    const available = status.rewardsAvailable
+    if (requested > available) {
+      throw new AppException('LOYALTY_REWARD_UNAVAILABLE', { requested, available })
     }
   }
 

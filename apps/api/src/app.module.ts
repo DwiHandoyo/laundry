@@ -7,6 +7,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard'
 import { RolesGuard } from './common/guards/roles.guard'
 import { PrismaModule } from './prisma/prisma.module'
 import { AuthModule } from './modules/auth/auth.module'
+import { CardPageModule } from './modules/card-page/card-page.module'
 import { CustomersModule } from './modules/customers/customers.module'
 import { ExpensesModule } from './modules/expenses/expenses.module'
 import { LaborModule } from './modules/labor/labor.module'
@@ -53,6 +54,7 @@ import { UsersModule } from './modules/users/users.module'
     LaborModule,
     ReportsModule,
     HealthModule,
+    CardPageModule,
   ],
   providers: [
     // Guard global: defaultnya aman — endpoint terbuka harus ditandai @Public().

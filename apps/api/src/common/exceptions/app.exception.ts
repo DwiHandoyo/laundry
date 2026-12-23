@@ -32,6 +32,18 @@ export const ERROR_CATALOG = {
     message: 'Pesanan sudah berstatus akhir dan tidak bisa diubah lagi.',
   },
   PAYMENT_EXCEEDS_TOTAL: { status: 422, message: 'Nominal pembayaran melebihi sisa tagihan.' },
+  LOYALTY_NOT_ELIGIBLE: {
+    status: 422,
+    message: 'Gratis dari kartu stempel hanya berlaku untuk layanan Deep Clean.',
+  },
+  LOYALTY_REWARD_UNAVAILABLE: {
+    status: 422,
+    message: 'Pelanggan belum punya cukup hadiah dari kartu stempel.',
+  },
+  LOYALTY_VOUCHER_NOTHING_TO_DISCOUNT: {
+    status: 422,
+    message: 'Tidak ada tagihan yang bisa dipotong voucher pada pesanan ini.',
+  },
   DISCOUNT_EXCEEDS_SUBTOTAL: { status: 422, message: 'Diskon melebihi subtotal pesanan.' },
   LAST_OWNER: {
     status: 422,

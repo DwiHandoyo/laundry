@@ -134,6 +134,8 @@ model Customer {
   name           String
   phone          String
   notes          String?
+  /// Kode acak untuk halaman publik kartu stempel (/kartu/:kode). Dibuat saat pertama dibutuhkan, bisa diganti.
+  cardCode       String?  @unique
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -179,6 +181,9 @@ model Order {
   paymentMethod   PaymentMethod?
   subtotal        Int
   discount        Int            @default(0)
+  /// Voucher kartu stempel yang dipakai dan potongannya (snapshot rupiah). total = subtotal − discount − voucherDiscount.
+  voucherCount    Int            @default(0)
+  voucherDiscount Int            @default(0)
   total           Int
   paidAmount      Int            @default(0)
   notes           String?
@@ -206,19 +211,21 @@ model Order {
 }
 
 model OrderItem {
-  id          String      @id @default(uuid()) @db.Uuid
-  orderId     String      @db.Uuid
-  serviceId   String      @db.Uuid
-  serviceName String
-  serviceUnit ServiceUnit
-  unitPrice   Int
-  quantity    Int
-  subtotal    Int
-  notes       String?
+  id           String      @id @default(uuid()) @db.Uuid
+  orderId      String      @db.Uuid
+  serviceId    String      @db.Uuid
+  serviceName  String
+  serviceUnit  ServiceUnit
+  unitPrice    Int
+  quantity     Int
+  /// Jumlah satuan yang digratiskan dari kartu stempel (≤ quantity). subtotal = unitPrice × (quantity − freeQuantity).
+  freeQuantity Int         @default(0)
+  subtotal     Int
+  notes        String?
   /// Biaya karyawan per satuan (snapshot nominal, bukan FK ke LaborRate) — diisi pemilik.
-  laborCost   Int?
-  workerId    String?     @db.Uuid
-  createdAt   DateTime    @default(now())
+  laborCost    Int?
+  workerId     String?     @db.Uuid
+  createdAt    DateTime    @default(now())
 
   order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   service Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)

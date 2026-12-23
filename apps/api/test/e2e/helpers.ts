@@ -1,3 +1,4 @@
+import { configureApp } from '../../src/app.setup'
 import { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import * as argon2 from 'argon2'
@@ -17,7 +18,7 @@ export interface TestContext {
 export async function bootstrapTestApp(): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile()
   const app = moduleRef.createNestApplication()
-  app.setGlobalPrefix('api/v1')
+  configureApp(app)
   await app.init()
   return app
 }

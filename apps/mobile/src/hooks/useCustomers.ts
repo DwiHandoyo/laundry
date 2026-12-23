@@ -2,13 +2,18 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import type {
   CreateCustomerInput,
   CustomerResponse,
+  LoyaltyStatus,
   OrderSummaryResponse,
   Paginated,
   UpdateCustomerInput,
 } from '@laundry/shared'
 import { api, qs } from '@/lib/api'
 
-export type CustomerDetail = CustomerResponse & { recentOrders?: OrderSummaryResponse[] }
+export type CustomerDetail = CustomerResponse & {
+  recentOrders?: OrderSummaryResponse[]
+  loyalty?: LoyaltyStatus
+  cardCode?: string
+}
 
 export function useCustomers(search: string) {
   return useInfiniteQuery({
@@ -25,6 +30,18 @@ export function useCustomer(customerId: string) {
     queryKey: ['customers', 'detail', customerId],
     queryFn: () => api.get<CustomerDetail>(`/customers/${customerId}`),
     enabled: Boolean(customerId),
+  })
+}
+
+/** Ganti kode kartu — link lama langsung tidak berlaku. */
+export function useRotateCardCode(customerId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<{ cardCode: string }>(`/customers/${customerId}/card-code`, {}),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['customers', 'detail', customerId] })
+      void queryClient.invalidateQueries({ queryKey: ['orders', 'detail'] })
+    },
   })
 }
 

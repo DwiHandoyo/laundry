@@ -6,6 +6,7 @@ import { PAYMENT_METHOD_VALUES, type OrderStatus, type PaymentMethod } from '@la
 import { ChoiceChips } from '@/components/ChoiceChips'
 import { FormModal } from '@/components/FormModal'
 import { LaborPicker, type LaborValue } from '@/components/LaborPicker'
+import { LoyaltyCard } from '@/components/LoyaltyCard'
 import { QueryState } from '@/components/QueryState'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { StatusChip } from '@/components/StatusChip'
@@ -16,7 +17,7 @@ import { useAuthStore } from '@/store/auth'
 import { errorMessage } from '@/lib/api'
 import { formatRupiah, formatTanggal, formatTanggalJam, isOverdue, parseAmount } from '@/lib/format'
 import { id, orderStatusAction, orderStatusLabel, paymentMethodLabel, paymentStatusLabel, serviceUnitLabel } from '@/lib/i18n'
-import { dangerColor } from '@/theme'
+import { dangerColor, successColor } from '@/theme'
 
 const methodOptions = PAYMENT_METHOD_VALUES.map((value) => ({ value, label: paymentMethodLabel(value) }))
 
@@ -193,6 +194,9 @@ export default function OrderDetailScreen() {
                       <Text variant="bodySmall" style={styles.muted}>
                         {item.quantity} {serviceUnitLabel(item.serviceUnit)} × {formatRupiah(item.unitPrice)}
                       </Text>
+                      {item.freeQuantity > 0 && (
+                        <Text variant="bodySmall" style={{ color: successColor }}>{id.loyalty.freeLine(item.freeQuantity)}</Text>
+                      )}
                       {item.notes ? <Text variant="bodySmall">{item.notes}</Text> : null}
                       {isOwner && (
                         <View style={styles.laborRow}>
@@ -223,12 +227,20 @@ export default function OrderDetailScreen() {
                 {data.discount > 0 && (
                   <View style={styles.line}><Text>{id.order.discountLabel}</Text><Text>-{formatRupiah(data.discount)}</Text></View>
                 )}
+                {data.voucherDiscount > 0 && (
+                  <View style={styles.line}>
+                    <Text style={{ color: successColor }}>{id.loyalty.voucherLine(data.voucherCount)}</Text>
+                    <Text style={{ color: successColor }}>-{formatRupiah(data.voucherDiscount)}</Text>
+                  </View>
+                )}
                 <View style={styles.line}>
                   <Text variant="titleMedium">{id.order.totalLabel}</Text>
                   <Text variant="titleMedium">{formatRupiah(data.total)}</Text>
                 </View>
               </Card.Content>
             </Card>
+
+            {data.loyalty && <LoyaltyCard loyalty={data.loyalty} compact />}
 
             <Card>
               <Card.Title title={id.order.payment} subtitle={paymentStatusLabel(data.paymentStatus)} />

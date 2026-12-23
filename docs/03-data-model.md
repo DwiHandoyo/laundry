@@ -171,7 +171,9 @@ Ini yang dimaksud "tipe jasa" pada kebutuhan awal: cuci sepatu, repaint, reglue.
 | `paymentMethod` | `PaymentMethod` | ya | | Diisi saat pembayaran pertama dicatat |
 | `subtotal` | int | — | | Σ `OrderItem.subtotal` |
 | `discount` | int | — | `0` | Rupiah, bukan persen. Hanya `OWNER` |
-| `total` | int | — | | `subtotal − discount` |
+| `voucherCount` | int | — | | Voucher kartu stempel yang dipakai |
+| `voucherDiscount` | int | — | | Potongan voucher (snapshot rupiah); CHECK `discount + voucherDiscount ≤ subtotal` |
+| `total` | int | — | | `subtotal − discount − voucherDiscount` |
 | `paidAmount` | int | — | `0` | Akumulasi yang sudah dibayar |
 | `notes` | string | ya | | Catatan tingkat pesanan |
 | `receivedAt` | datetime | — | `now()` | Waktu sepatu diterima |
@@ -192,7 +194,8 @@ Ini yang dimaksud "tipe jasa" pada kebutuhan awal: cuci sepatu, repaint, reglue.
 | `serviceUnit` | `ServiceUnit` | — | | **Snapshot** satuan |
 | `unitPrice` | int | — | | **Snapshot** harga. Bukan harga master hari ini |
 | `quantity` | int | — | | ≥ 1 |
-| `subtotal` | int | — | | `unitPrice × quantity` |
+| `freeQuantity` | int | — | | Satuan gratis dari kartu stempel, `0..quantity` (CHECK) |
+| `subtotal` | int | — | | `unitPrice × (quantity − freeQuantity)` |
 | `notes` | string | ya | | Mis. "Nike AF1 putih, noda di ujung" |
 | `createdAt` | datetime | — | otomatis | |
 
@@ -463,6 +466,21 @@ Menjawab "siapa yang menandai pesanan ini selesai, dan kapan" — pertanyaan yan
 
 `OrderItem.laborCost` (`Int?`, per satuan) dan `OrderItem.workerId` (FK `User`, nullable) diisi pemilik. `LaborRate` hanya daftar pilihan dropdown per organisasi (unik per nominal). Item menyimpan nominal, bukan FK ke `LaborRate`, dengan alasan yang sama seperti snapshot harga: menghapus atau menambah pilihan tidak boleh mengubah upah pesanan lama. Upah diakui di laporan laba pada `completedAt`.
 
+### Kartu stempel: dihitung dari riwayat, tanpa saldo tersimpan
+
+Aturan tetap: setiap pesanan `COMPLETED` dengan `total > 0` (layanan apa pun, berapa pun pasangnya) = 1 stempel; 10 stempel = 1 hadiah. Hadiah ditukar dengan salah satu:
+
+- **gratis 1 pasang Deep Clean** (layanan berkode `SHOE_WASH_DEEP`) lewat `OrderItem.freeQuantity`, atau
+- **voucher Rp50.000** lewat `Order.voucherCount`; potongannya disimpan sebagai snapshot di `Order.voucherDiscount`, dipotong setelah `discount` dan dibatasi sisa tagihan (sisanya hangus).
+
+Tidak ada tabel poin; status dihitung saat dibaca:
+
+- `earnedStamps` = jumlah pesanan `COMPLETED` pelanggan itu dengan `total > 0` (pesanan yang gratis penuh tidak memberi stempel);
+- `redeemedRewards` = Σ `freeQuantity` + Σ `voucherCount` dari pesanan yang **tidak** `CANCELLED` (hadiah terpakai sejak pesanan dibuat, kembali bila dibatalkan);
+- `rewardsAvailable = floor(earnedStamps / 10) − redeemedRewards`, `stamps = earnedStamps mod 10`.
+
+Saat pesanan memakai hadiah, baris pelanggan dikunci (`SELECT … FOR UPDATE`) supaya dua pesanan bersamaan tidak memakai hadiah yang sama. Pesanan bertotal 0 langsung berstatus `PAID`.
+
 ### `Expense` — pengeluaran operasional
 
 `category` (enum tetap), `amount` (`Int` rupiah, > 0), `spentOn` (`DATE` — tanggal kalender WIB tanpa jam, jadi tidak ada pergeseran zona waktu), `description` opsional, `createdById`. Staff boleh mencatat; mengubah dan menghapus hanya pemilik. Pengeluaran dihapus permanen (bukan soft delete) karena tidak direferensikan data lain.
@@ -512,9 +530,9 @@ Setiap transisi yang berhasil **selalu** menulis satu baris `OrderStatusHistory`
 Semua dihitung di server. Client boleh menghitung untuk pratinjau, tetapi angka yang disimpan hanya berasal dari server.
 
 ```
-OrderItem.subtotal = unitPrice × quantity
+OrderItem.subtotal = unitPrice × (quantity − freeQuantity)
 Order.subtotal     = Σ OrderItem.subtotal
-Order.total        = Order.subtotal − Order.discount
+Order.total        = Order.subtotal − Order.discount − Order.voucherDiscount
 ```
 
 `estimatedDoneAt`:
@@ -538,8 +556,8 @@ Aturan yang harus benar setiap saat. Yang ditandai *(uji)* punya unit test khusu
 | # | Invariant | Ditegakkan di |
 |---|---|---|
 | 1 | Setiap `Order` punya minimal satu `OrderItem` | `OrdersService.create` |
-| 2 | `Order.total = subtotal − discount` *(uji)* | `OrdersService`, transaksi |
-| 3 | `OrderItem.subtotal = unitPrice × quantity` *(uji)* | `OrdersService`, transaksi |
+| 2 | `Order.total = subtotal − discount − voucherDiscount` *(uji)* | `OrdersService`, transaksi |
+| 3 | `OrderItem.subtotal = unitPrice × (quantity − freeQuantity)` *(uji)* | `OrdersService`, transaksi |
 | 4 | `quantity ≥ 1` | Validasi DTO + `CHECK` constraint |
 | 5 | `discount ≥ 0` dan `discount ≤ subtotal` | Validasi service |
 | 6 | `paidAmount ≥ 0` dan `paidAmount ≤ total` | `OrdersService.recordPayment` |

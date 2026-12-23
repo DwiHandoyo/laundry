@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
 import { Button, Card, Text, TextInput } from 'react-native-paper'
 import { useLocalSearchParams, useRouter } from 'expo-router'
+import { CardLinkSection } from '@/components/CardLinkSection'
 import { FormModal } from '@/components/FormModal'
+import { LoyaltyCard } from '@/components/LoyaltyCard'
 import { OrderCard } from '@/components/OrderCard'
 import { QueryState } from '@/components/QueryState'
 import { ScreenHeader } from '@/components/ScreenHeader'
@@ -64,6 +66,11 @@ export default function CustomerDetailScreen() {
                 <Button mode="outlined" icon="pencil-outline" onPress={openForm}>{id.common.edit}</Button>
               </Card.Content>
             </Card>
+
+            {data.loyalty && <LoyaltyCard loyalty={data.loyalty} />}
+            {data.cardCode && (
+              <CardLinkSection customerId={data.id} customerName={data.name} phone={data.phone} cardCode={data.cardCode} />
+            )}
 
             <Text variant="titleMedium">{id.customers.recentOrders}</Text>
             {(data.recentOrders ?? []).length === 0 && <Text style={styles.muted}>{id.customers.noOrders}</Text>}

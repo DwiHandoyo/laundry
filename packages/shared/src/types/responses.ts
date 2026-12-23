@@ -1,3 +1,4 @@
+import type { LoyaltyStatus } from '../loyalty'
 import type {
   ExpenseCategory,
   OrderStatus,
@@ -80,6 +81,8 @@ export interface OrderItemResponse {
   serviceUnit: ServiceUnit
   unitPrice: number
   quantity: number
+  /** Pasang gratis dari kartu stempel; subtotal = unitPrice × (quantity − freeQuantity). */
+  freeQuantity: number
   subtotal: number
   notes: string | null
   /** Hanya dikirim ke OWNER. Biaya karyawan per satuan; total = laborCost × quantity. */
@@ -125,6 +128,9 @@ export interface OrderResponse {
   items: OrderItemResponse[]
   subtotal: number
   discount: number
+  /** Voucher kartu stempel: jumlah voucher dan potongan rupiahnya. total = subtotal − discount − voucherDiscount. */
+  voucherCount: number
+  voucherDiscount: number
   total: number
   paidAmount: number
   notes: string | null
@@ -137,6 +143,10 @@ export interface OrderResponse {
   createdAt: string
   statusHistory?: OrderStatusHistoryResponse[]
   allowedTransitions?: OrderStatus[]
+  /** Hanya di GET /orders/:id: status kartu stempel pelanggan saat ini (untuk invoice). */
+  loyalty?: LoyaltyStatus | null
+  /** Hanya di GET /orders/:id: kode halaman publik /kartu/:kode milik pelanggan (dicetak di invoice). */
+  customerCardCode?: string
 }
 
 /** Jumlah pesanan per tanggal masuk (zona waktu aplikasi). Tanggal tanpa pesanan tidak dikirim. */

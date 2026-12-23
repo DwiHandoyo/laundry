@@ -55,6 +55,9 @@ Satu bentuk untuk **semua** error di seluruh API:
 | `ORDER_ALREADY_FINAL` | 422 | Pesanan sudah `COMPLETED` / `CANCELLED` |
 | `PAYMENT_EXCEEDS_TOTAL` | 422 | `paidAmount` akan melebihi `total` |
 | `DISCOUNT_EXCEEDS_SUBTOTAL` | 422 | `discount` lebih besar dari `subtotal` |
+| `LOYALTY_NOT_ELIGIBLE` | 422 | `items[].freeQuantity` pada layanan selain Deep Clean |
+| `LOYALTY_REWARD_UNAVAILABLE` | 422 | Hadiah yang ditukar melebihi hadiah pelanggan (`details.requested`, `details.available`) |
+| `LOYALTY_VOUCHER_NOTHING_TO_DISCOUNT` | 422 | Voucher dipakai pada pesanan tanpa tagihan tersisa |
 | `USER_EMAIL_TAKEN` | 409 | Email akun sudah terdaftar (unik lintas organisasi) |
 | `USER_PHONE_TAKEN` | 409 | Nomor HP akun sudah dipakai akun lain |
 | `LAST_OWNER` | 422 | Menurunkan atau menonaktifkan pemilik aktif terakhir organisasi |
@@ -630,6 +633,30 @@ Setiap item pesanan menyimpan **nominalnya sendiri** (`laborCost`, per satuan) d
 - atau belakangan lewat `PATCH /orders/:id/items/:itemId/labor` dengan `{ "laborCost": 12500 | null, "workerId": "<uuid>" | null }`. Boleh setelah pesanan selesai; pesanan `CANCELLED` → `422 ORDER_ALREADY_FINAL`.
 
 `laborCost` dan `worker` pada item **hanya dikirim ke OWNER** — response untuk staff tidak memuat field-nya sama sekali.
+
+---
+
+## Kartu stempel (loyalty)
+
+Setiap pesanan selesai (total > 0) = 1 stempel; 10 stempel = 1 hadiah: **gratis 1 pasang Deep Clean** (kode `SHOE_WASH_DEEP`) atau **voucher Rp50.000**. Perhitungannya di [03 — Data Model](03-data-model.md#kartu-stempel-dihitung-dari-riwayat-tanpa-saldo-tersimpan).
+
+- `GET /customers/:id` dan `GET /orders/:id` memuat `loyalty`:
+  `{ "stamps": 3, "target": 10, "rewardsAvailable": 1, "earnedStamps": 13, "redeemedRewards": 0, "freeServiceName": "Deep Clean", "voucherValue": 50000 }`. `freeServiceName` `null` bila organisasi tidak punya layanan Deep Clean (hanya voucher).
+- Menukar hadiah di `POST /orders` (OWNER dan STAFF), tiap satuan = 1 hadiah:
+  - `items[].freeQuantity` pada item Deep Clean — `freeQuantity > quantity` → `400`; layanan lain → `422 LOYALTY_NOT_ELIGIBLE`;
+  - `voucherCount` (0–20) — memotong `min(voucherCount × 50.000, subtotal − discount)`; tidak ada tagihan tersisa → `422 LOYALTY_VOUCHER_NOTHING_TO_DISCOUNT`.
+  - Melebihi hadiah pelanggan → `422 LOYALTY_REWARD_UNAVAILABLE`.
+- Response pesanan memuat `voucherCount`, `voucherDiscount`, dan `items[].freeQuantity`; `total = subtotal − discount − voucherDiscount`.
+
+### Halaman publik kartu pelanggan
+
+Halaman HTML tanpa login, di luar prefix `/api/v1` supaya link-nya pendek:
+
+- `GET /kartu`: formulir isian kode; `GET /kartu?kode=XXXXX-XXXXX` → `303` ke `/kartu/XXXXXXXXXX` (kode tak valid → `400`).
+- `GET /kartu/:kode`: kartu stempel + 50 pesanan terbaru (nomor, tanggal, status, item, total). Tidak memuat nomor HP, catatan, nama staff, atau biaya karyawan. Kode tidak ada → `404`. Lebih dari 30 permintaan per IP per 10 menit → `429`.
+- Header: `Cache-Control: no-store`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`, CSP ketat (tanpa script).
+
+Kode: 10 karakter acak dari `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (50 bit), ditampilkan `XXXXX-XXXXX`, huruf kecil/tanda hubung diterima. Dibuat saat pertama dibutuhkan dan ikut di `GET /customers/:id` (`cardCode`) serta `GET /orders/:id` (`customerCardCode`, untuk invoice). `POST /customers/:id/card-code` (OWNER dan STAFF) mengganti kode; link lama langsung `404`.
 
 ---
 

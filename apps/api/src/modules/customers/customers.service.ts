@@ -10,6 +10,7 @@ import type {
 import { AppException } from '../../common/exceptions/app.exception'
 import { normalizePhone } from '../../common/utils/phone'
 import { PrismaService } from '../../prisma/prisma.service'
+import { LoyaltyService } from '../loyalty/loyalty.service'
 
 export function toCustomerResponse(c: Customer): CustomerResponse {
   return {
@@ -24,7 +25,10 @@ export function toCustomerResponse(c: Customer): CustomerResponse {
 /** Setiap query difilter `organizationId`; pelanggan organisasi lain = RESOURCE_NOT_FOUND. */
 @Injectable()
 export class CustomersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly loyalty: LoyaltyService,
+  ) {}
 
   async findAll(
     organizationId: string,
@@ -92,9 +96,15 @@ export class CustomersService {
       },
     })
     if (!customer) throw new AppException('RESOURCE_NOT_FOUND')
+    const [loyalty, cardCode] = await Promise.all([
+      this.loyalty.statusFor(organizationId, customer.id),
+      this.loyalty.ensureCardCode(organizationId, customer.id),
+    ])
 
     return {
       ...toCustomerResponse(customer),
+      loyalty,
+      cardCode,
       orderCount: customer._count.orders,
       lastOrderAt: customer.orders[0]?.receivedAt.toISOString() ?? null,
       recentOrders: customer.orders.map((o) => ({

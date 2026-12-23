@@ -8,14 +8,21 @@ const paymentMethodEnum = z.enum(PAYMENT_METHOD_VALUES)
 /** Biaya karyawan per satuan (per pasang). 0 boleh, mis. dikerjakan pemilik sendiri. */
 export const laborCostField = z.number().int().min(0, 'Biaya tidak boleh negatif').max(10_000_000)
 
-export const orderItemInputSchema = z.object({
-  serviceId: z.uuid('serviceId harus berupa UUID'),
-  quantity: z.number().int().min(1, 'Jumlah minimal 1').max(999),
-  notes: z.string().trim().max(500).nullish(),
-  /** Hanya OWNER. Staff yang mengirim field ini ditolak FORBIDDEN_ROLE. */
-  laborCost: laborCostField.nullish(),
-  workerId: z.uuid().nullish(),
-})
+export const orderItemInputSchema = z
+  .object({
+    serviceId: z.uuid('serviceId harus berupa UUID'),
+    quantity: z.number().int().min(1, 'Jumlah minimal 1').max(999),
+    notes: z.string().trim().max(500).nullish(),
+    /** Pasang gratis dari kartu stempel (hanya layanan Deep Clean); tiap pasang = 1 hadiah. */
+    freeQuantity: z.number().int().min(0).max(999).optional(),
+    /** Hanya OWNER. Staff yang mengirim field ini ditolak FORBIDDEN_ROLE. */
+    laborCost: laborCostField.nullish(),
+    workerId: z.uuid().nullish(),
+  })
+  .refine((i) => (i.freeQuantity ?? 0) <= i.quantity, {
+    message: 'Jumlah gratis tidak boleh melebihi jumlah item',
+    path: ['freeQuantity'],
+  })
 
 /** PATCH /orders/:id/items/:itemId/labor — null mengosongkan. */
 export const setItemLaborSchema = z.object({
@@ -47,6 +54,8 @@ export const createOrderSchema = z
     customer: customerInlineSchema.optional(),
     items: z.array(orderItemInputSchema).max(50),
     discount: z.number().int().min(0).max(2_000_000_000).default(0),
+    /** Jumlah voucher kartu stempel yang dipakai (tiap voucher = 1 hadiah = Rp50.000). */
+    voucherCount: z.number().int().min(0).max(20).optional(),
     notes: z.string().trim().max(1000).nullish(),
   })
   .refine((d) => Boolean(d.customerId) !== Boolean(d.customer), {

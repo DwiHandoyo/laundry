@@ -1,4 +1,4 @@
-import { PaymentStatus, type ServiceUnit } from '@laundry/shared'
+import { PaymentStatus, voucherDiscountFor, type ServiceUnit } from '@laundry/shared'
 import { AppException } from '../../common/exceptions/app.exception'
 import { addDays } from '../../common/utils/date'
 
@@ -8,6 +8,7 @@ export interface PricedItem {
   serviceUnit: ServiceUnit
   unitPrice: number
   quantity: number
+  freeQuantity: number
   subtotal: number
   notes: string | null
 }
@@ -24,12 +25,14 @@ export interface ServiceSnapshot {
 export interface ItemInput {
   serviceId: string
   quantity: number
+  freeQuantity?: number
   notes?: string | null
 }
 
 /**
  * Membangun baris item dengan SNAPSHOT nama, satuan, dan harga.
  * Harga selalu berasal dari master Service — tidak pernah dari kiriman client.
+ * Pasang gratis (kartu stempel) tidak ditagih: subtotal = harga × (quantity − freeQuantity).
  */
 export function buildOrderItems(
   inputs: ItemInput[],
@@ -40,6 +43,7 @@ export function buildOrderItems(
   return inputs.map((input) => {
     const service = byId.get(input.serviceId)
     if (!service) throw new AppException('RESOURCE_NOT_FOUND', { serviceId: input.serviceId })
+    const freeQuantity = Math.min(input.freeQuantity ?? 0, input.quantity)
 
     return {
       serviceId: service.id,
@@ -47,7 +51,8 @@ export function buildOrderItems(
       serviceUnit: service.unit,
       unitPrice: service.price,
       quantity: input.quantity,
-      subtotal: service.price * input.quantity,
+      freeQuantity,
+      subtotal: service.price * (input.quantity - freeQuantity),
       notes: input.notes ?? null,
     }
   })
@@ -56,16 +61,30 @@ export function buildOrderItems(
 export interface OrderTotals {
   subtotal: number
   discount: number
+  voucherCount: number
+  voucherDiscount: number
   total: number
 }
 
-/** subtotal = Σ item.subtotal ; total = subtotal − discount */
-export function calculateOrderTotals(items: PricedItem[], discount: number): OrderTotals {
+/**
+ * subtotal = Σ item.subtotal ; total = subtotal − discount − voucherDiscount.
+ * Voucher dipotong setelah diskon dan dibatasi sisa tagihan (sisanya hangus).
+ */
+export function calculateOrderTotals(
+  items: PricedItem[],
+  discount: number,
+  voucherCount = 0,
+): OrderTotals {
   const subtotal = items.reduce((sum, item) => sum + item.subtotal, 0)
   if (discount > subtotal) {
     throw new AppException('DISCOUNT_EXCEEDS_SUBTOTAL', { subtotal, discount })
   }
-  return { subtotal, discount, total: subtotal - discount }
+  const voucherDiscount = voucherDiscountFor(voucherCount, subtotal - discount)
+  if (voucherCount > 0 && voucherDiscount === 0) {
+    // Tidak ada tagihan untuk dipotong — jangan biarkan hadiah pelanggan terbuang.
+    throw new AppException('LOYALTY_VOUCHER_NOTHING_TO_DISCOUNT')
+  }
+  return { subtotal, discount, voucherCount, voucherDiscount, total: subtotal - discount - voucherDiscount }
 }
 
 /** estimatedDoneAt = receivedAt + max(estimatedDays dari seluruh layanan yang dipesan) */
@@ -79,6 +98,8 @@ export function calculateEstimatedDoneAt(services: ServiceSnapshot[], receivedAt
  * Tidak ada tempat lain yang boleh menetapkannya langsung.
  */
 export function derivePaymentStatus(paidAmount: number, total: number): PaymentStatus {
+  // Total 0 (mis. seluruhnya gratis kartu stempel) tidak bisa dibayar — pembayaran minimal 1.
+  if (total <= 0) return PaymentStatus.PAID
   if (paidAmount <= 0) return PaymentStatus.UNPAID
   if (paidAmount >= total) return PaymentStatus.PAID
   return PaymentStatus.PARTIAL

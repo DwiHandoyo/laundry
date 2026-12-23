@@ -3,11 +3,12 @@ import { NestFactory } from '@nestjs/core'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import { Logger } from 'nestjs-pino'
 import { AppModule } from './app.module'
+import { configureApp } from './app.setup'
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bufferLogs: true })
   app.useLogger(app.get(Logger))
-  app.setGlobalPrefix('api/v1')
+  configureApp(app)
   app.enableShutdownHooks()
 
   if (process.env.NODE_ENV !== 'production') {

@@ -82,6 +82,9 @@ export function useUpdateOrderStatus(orderId: string) {
       queryClient.setQueryData(['orders', 'detail', orderId], order)
       void queryClient.invalidateQueries({ queryKey: ['orders', 'list'] })
       void queryClient.invalidateQueries({ queryKey: ['reports'] })
+      // Selesai/batal mengubah kartu stempel; `loyalty` hanya ada di GET detail, jadi muat ulang.
+      void queryClient.invalidateQueries({ queryKey: ['orders', 'detail', orderId] })
+      void queryClient.invalidateQueries({ queryKey: ['customers'] })
     },
   })
 }
